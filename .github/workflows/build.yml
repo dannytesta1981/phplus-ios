@@ -53,11 +53,13 @@ jobs:
               sleep 1
             done
           ) &
-          # Background the writer only after its atomic readiness marker. Keep
+          # Background the writer only after its readiness signal. Re-query the
+          # data container because the XCTest host installation can replace it. Keep
           # the second-process storage assertions unchanged.
           (
             for ATTEMPT in $(seq 1 600); do
-              if test -f "$CONTAINER/Library/Application Support/phplus/test-background-ready.json"; then
+              CURRENT_CONTAINER=$(xcrun simctl get_app_container "$DEVICE" com.phplus.app data 2>/dev/null || true)
+              if { test -f tests-write.log && grep -q "PHPLUS_PERSISTENCE_BACKGROUND_READY" tests-write.log; } || test -f "$CURRENT_CONTAINER/Library/Application Support/phplus/test-background-ready.json"; then
                 xcrun simctl launch "$DEVICE" com.apple.Preferences > background-transition.log 2>&1
                 break
               fi
@@ -110,6 +112,7 @@ jobs:
             dist/test-scope.txt
             tests-build.log
             activation.log
+            background-transition.log
             tests-write.log
             tests-read.log
             lifecycle.xcresult
@@ -122,6 +125,7 @@ jobs:
             build.log
             tests-build.log
             activation.log
+            background-transition.log
             tests-write.log
             tests-read.log
             fixture.log

@@ -198,7 +198,8 @@ import WebKit
         let task = UIApplication.shared.beginBackgroundTask(withName: "Persistence lifecycle fixture")
         defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
         try ProtectedFiles.application.write("ready", name: "test-background-ready.json")
-        await fulfillment(of: [backgrounded], timeout: 30)
+        print("PHPLUS_PERSISTENCE_BACKGROUND_READY")
+        await fulfillment(of: [backgrounded], timeout: 60)
         // Allow the background notification and WebKit IPC queues to settle;
         // this is not a guarantee of persistence after an arbitrary immediate kill.
         try await Task.sleep(nanoseconds: 1_000_000_000)
