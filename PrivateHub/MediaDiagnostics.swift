@@ -10,6 +10,42 @@ enum MediaPlaybackCompatibility {
     }
 }
 
+// Explicit, document-scoped recovery. No constructor aliases, network hooks,
+// source changes, media key access or play/load calls. Camera streams are skipped.
+enum LocalVideoCompatibility {
+    static let script = """
+    return (() => {
+      if (typeof ManagedMediaSource !== 'function') return {available:false,changed:0};
+      const marker=Symbol.for('phplus.local-video-compatibility');
+      if (window[marker]) return {available:true,changed:window[marker]()};
+      const apply=video => {
+        if (!video || video.localName!=='video' || !('disableRemotePlayback' in video)) return 0;
+        try {
+          if (typeof MediaStream==='function' && video.srcObject instanceof MediaStream) return 0;
+          if (video.disableRemotePlayback===true) return 0;
+          video.disableRemotePlayback=true;
+          return video.disableRemotePlayback===true ? 1 : 0;
+        } catch (_) { return 0; }
+      };
+      const scan=node => {
+        let count=apply(node);
+        if (node && typeof node.querySelectorAll==='function') {
+          for (const video of node.querySelectorAll('video')) count+=apply(video);
+        }
+        return count;
+      };
+      const refresh=()=>scan(document);
+      Object.defineProperty(window,marker,{value:refresh,configurable:true});
+      const observer=new MutationObserver(records=> {
+        for (const record of records) for (const node of record.addedNodes) scan(node);
+      });
+      observer.observe(document,{subtree:true,childList:true});
+      document.addEventListener('loadstart',event=>apply(event.target),true);
+      return {available:true,changed:refresh()};
+    })();
+    """
+}
+
 enum MediaDiagnostics {
     static let script: String = {
         guard let url = Bundle.main.url(forResource: "media-diagnostics", withExtension: "js"), let script = try? String(contentsOf: url, encoding: .utf8) else { return "" }

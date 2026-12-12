@@ -263,6 +263,25 @@ struct PortalEditor: View {
         }
         retainedCoordinator?.cancelPendingDialog(); view.stopLoading(); resumePage(); view.reloadFromOrigin()
     }
+    @Published var playbackCompatibilityStatus: String?
+    func enableLocalVideoCompatibility() async {
+        guard authorized, !recoveryVisible, UIApplication.shared.applicationState == .active,
+              let view = view, view.window?.isHidden == false else { return }
+        do {
+            let result = try await view.callAsyncJavaScript(LocalVideoCompatibility.script, arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+            let available = (result?["available"] as? Bool) == true
+            let count = max(0, min(result?["changed"] as? Int ?? 0, 1000))
+            playbackCompatibilityStatus = available
+                ? "Compatibilità video applicata alla pagina principale (\(count) elementi aggiornati). Premi Play nel sito. Resta attiva solo in questo documento; non garantisce il supporto allo stream."
+                : "ManagedMediaSource non disponibile in questa pagina; nessuna modifica applicata."
+            recordStreaming("PLAYER", available
+                ? "Recupero esplicito: disableRemotePlayback attivo per i video della pagina principale (\(count) aggiornati); stream fotocamera esclusi. Nessun reload/play/load da phplus"
+                : "Recupero esplicito non applicato: ManagedMediaSource non disponibile")
+        } catch {
+            playbackCompatibilityStatus = "Compatibilità non applicata: pagina o script non disponibile. Sessione conservata."
+            recordStreaming("PLAYER", "Recupero esplicito non applicato: script non disponibile")
+        }
+    }
     func inspectPlayback() {
         guard let view = view else { return }
         Task { @MainActor [weak self] in
@@ -274,11 +293,11 @@ struct PortalEditor: View {
                 let flags = names.map { key in key + "=" + ((capabilities[key] as? Bool).map { $0 ? "sì" : "no" } ?? "non osservabile") }.joined(separator: ", ")
                 self?.recordStreaming("PLAYER", "API/formati dichiarati: " + flags + ". Non verifica codec specifico, licenza DRM o accesso al video")
             }
-            let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
+            let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,remoteDisabled:v.disableRemotePlayback===true,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
             guard let result = result else { self?.recordStreaming("STREAMING", "Nessun dato osservabile: video incorporato, player protetto o script non disponibile"); return }
             if result.isEmpty { self?.recordStreaming("STREAMING", "Nessun player osservabile nel documento principale; può essere in un iframe o protetto") }
             for item in result {
-                self?.recordStreaming("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
+                self?.recordStreaming("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), riproduzione remota disabilitata=\(item["remoteDisabled"] as? Bool ?? false), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
             }
         }
     }
@@ -292,7 +311,7 @@ struct PortalEditor: View {
         record(category, detail)
     }
     var streamingReport: String {
-        "phplus 1.4.1 (8) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.4.2 (9) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -490,6 +509,12 @@ struct PortalBrowser: View {
                 Button { state.view?.endEditing(true) } label: { Image(systemName: "keyboard.chevron.compact.down") }.accessibilityLabel("Nascondi tastiera")
                 Button("Chiudi") { state.retainedCoordinator?.suspendCapture(reason: "Chiusura del portale"); dismiss() }
             }.padding(10)
+            if let status = state.playbackCompatibilityStatus {
+                HStack {
+                    Text(status).font(.footnote)
+                    Button("Chiudi avviso") { state.playbackCompatibilityStatus = nil }
+                }.padding(8)
+            }
             if let message = state.error { Text(message).font(.footnote).padding().accessibilityIdentifier("webError") }
             if let status = browser.status { Text(status).font(.footnote).padding(8) }
             ZStack {
@@ -522,6 +547,9 @@ struct PortalBrowser: View {
                     }
                     Button("Ricarica senza cache", systemImage: "arrow.clockwise.circle") { state.reloadIgnoringCache() }
                     Button("Nascondi tastiera", systemImage: "keyboard.chevron.compact.down") { state.view?.endEditing(true) }
+                    Button("Compatibilità video iPhone (questa pagina)", systemImage: "play.circle") {
+                        Task { await state.enableLocalVideoCompatibility() }
+                    }
                     Button("Controlla streaming", systemImage: "play.rectangle") { state.inspectPlayback(); diagnostics = true }
                     Button("Diagnostica", systemImage: "stethoscope") { state.captureStatus(); state.inspectPasskeyAvailability(); diagnostics = true }
                     Button("Browser esterno / Safari privato", systemImage: "safari") { ageKey = true }
@@ -569,7 +597,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.events.removeAll(); state.streamingEvents.removeAll() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.4.1")
+                .navigationTitle("Diagnostica 1.4.2")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -713,6 +741,7 @@ struct BrowserView: UIViewRepresentable {
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { state.error = nil; state.restoreCandidates.removeValue(forKey: ObjectIdentifier(webView)); state.onCheckpoint?(nil, nil); state.record("NAVIGAZIONE", "Caricamento iniziato") }
         func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) { state.record("REDIRECT", "Reindirizzamento del sito; archivio cookie persistente invariato") }
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            state.playbackCompatibilityStatus = nil
             state.record("NAVIGAZIONE", "Documento caricato")
             updateRestoreCandidate(webView)
             if webView === windows.first, let entry = state.entry,

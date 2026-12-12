@@ -1,4 +1,4 @@
-# phplus 1.4.1 — Compatibilità e diagnosi streaming
+# phplus 1.4.2 — Recupero esplicito ManagedMediaSource
 
 Aggiornamento dell'app esistente: bundle com.phplus.app, build 7, iPhone ARM64 iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle/identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
 
@@ -37,3 +37,11 @@ L’errore 4 è ora etichettato come errore streaming, non come prova di limite 
 Menu → Controlla streaming → Copia rapporto streaming: esporta solo eventi tecnici con tempo relativo e API disponibili, senza origine/URL/cookie/credenziali. La presenza di API EME, HLS o MediaSource non prova che lo stream o un DRM specifico siano supportati. Copia locale con scadenza di due minuti. Diagnostica e segnali JS sono indicativi e possono essere alterati dal sito.
 
 Questa è una build di compatibilità e diagnosi: non è stata osservata la sessione reale del sito segnalato. L’origine del blocco non è accertata; non si dichiara risolto lo streaming e non si rimuovono controlli di accesso/età/DRM. Nessun URL sito è incorporato o richiesto. Non si falsificano identità browser, token o verifiche. La sessione persistente, i dati configurati, la fotocamera e Face ID mantengono le politiche precedenti. Installare come aggiornamento senza disinstallare.
+
+## Recupero video 1.4.2, build 9
+
+Menu → Compatibilità video iPhone (questa pagina) imposta la proprietà pubblica `disableRemotePlayback=true` sui video del documento principale e su quelli aggiunti successivamente nello stesso documento. Opera solo su richiesta esplicita, quando l’app è sbloccata e visibile; viene persa con una nuova navigazione del documento. Ripremere Play sul sito se necessario. I frame di altri documenti non sono modificati. Video con un `MediaStream` già assegnato (es. fotocamera) sono esclusi. Nessuna sorgente o URL è letta/cambiata, nessun `play()`/`load()` viene chiamato e nessuna WebView viene ricreata. Non si aggiungono alias a MediaSource né si alterano costruttori, cookie, token, richieste o DRM. La normale riproduzione e la scansione facciale non attivano questa modalità automaticamente.
+
+Apple documenta che ManagedMediaSource richiede una sorgente alternativa AirPlay o la disabilitazione della riproduzione remota sul media element. La proprietà nativa WKWebViewConfiguration che disabilita AirPlay non imposta l’attributo DOM. Questo comando prova il secondo percorso documentato mantenendo AirPlay e PiP disabilitati. Fonti: https://developer.apple.com/videos/play/wwdc2023/10122/ e https://webkit.org/blog/15036/how-to-use-media-source-extensions-with-airplay/ . Non è provato che il sito segnalato usi MMS o che questa sia la causa del suo errore 4.
+
+Il rapporto reale 1.4.1 ha mostrato readyState=0, networkState=3, nessun evento playing/metadati e ripetuti errori 4 prima dello stop nativo. Quindi non dimostra l’avvio effettivo del video, un errore cookie, un rifiuto DRM o uno stop iniziale causato dall’app. MediaSource assente e ManagedMediaSource presente non dimostrano un difetto. Il nuovo comando è un recupero opzionale da verificare sul dispositivo, non una risoluzione dichiarata.

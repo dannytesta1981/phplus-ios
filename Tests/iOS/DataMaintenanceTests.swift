@@ -180,4 +180,64 @@ import WebKit
         // Synthetic DOM events test logging, not DRM detection/decryption success.
     }
 
+    func testExplicitLocalCompatibilityKeepsPageCookiesAndExcludesCameraStreams() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        _ = try await view.evaluateJavaScript("""
+        window.compatMarker='retained'; document.cookie='compat_fixture=ok; Path=/; Secure';
+        window.compatVideo=document.createElement('video'); document.body.appendChild(compatVideo);
+        window.compatCamera=document.createElement('video'); compatCamera.srcObject=new MediaStream(); document.body.appendChild(compatCamera);
+        """)
+        await state.enableLocalVideoCompatibility()
+        let result = try await view.evaluateJavaScript("compatVideo.disableRemotePlayback===true && compatCamera.disableRemotePlayback===false && compatMarker==='retained' && document.cookie.includes('compat_fixture=ok')") as? Bool
+        XCTAssertEqual(result,true)
+        XCTAssertTrue(state.view === view); XCTAssertEqual(state.creationCount,1)
+        XCTAssertEqual(state.initialLoadCount,1)
+        _ = try await view.evaluateJavaScript("window.laterVideo=document.createElement('video'); document.body.appendChild(laterVideo)")
+        for _ in 0..<50 {
+            if (try? await view.evaluateJavaScript("laterVideo.disableRemotePlayback")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        let later = try await view.evaluateJavaScript("laterVideo.disableRemotePlayback") as? Bool
+        XCTAssertEqual(later,true)
+        XCTAssertFalse(state.mediaSuspended)
+        state.setAuthorization(false)
+        state.playbackCompatibilityStatus=nil
+        await state.enableLocalVideoCompatibility()
+        XCTAssertNil(state.playbackCompatibilityStatus,"A locked app must not modify the document")
+        // Empty synthetic MediaStream tests exclusion; no physical camera access.
+    }
+    func testManagedMediaSourceAttachmentBeforeAndAfterExplicitCompatibility() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        XCTAssertFalse(view.configuration.allowsAirPlayForMediaPlayback)
+        let baseline = try await view.callAsyncJavaScript("""
+        if(typeof ManagedMediaSource!=='function') return {available:false};
+        window.compatVideo=document.createElement('video'); compatVideo.muted=true; compatVideo.playsInline=true;
+        document.body.appendChild(compatVideo);
+        window.compatSource=new ManagedMediaSource();
+        window.compatObjectURL=URL.createObjectURL(compatSource);
+        compatVideo.src=compatObjectURL;
+        await new Promise(resolve=>setTimeout(resolve,750));
+        return {available:true,open:compatSource.readyState==='open',remoteDisabled:compatVideo.disableRemotePlayback};
+        """, arguments:[:],in:nil,contentWorld:.page) as? [String:Any]
+        XCTAssertEqual(baseline?["available"] as? Bool,true,"MMS must be exercised, not silently skipped")
+        print("SYNTHETIC MMS baseline: open=\(baseline?["open"] as? Bool ?? false), element remote disabled=\(baseline?["remoteDisabled"] as? Bool ?? false)")
+        await state.enableLocalVideoCompatibility()
+        let opened = try await view.callAsyncJavaScript("""
+        // Simulates the site's next explicit retry, not an automatic app reload.
+        compatVideo.removeAttribute('src'); compatVideo.load(); URL.revokeObjectURL(compatObjectURL);
+        window.compatSource=new ManagedMediaSource(); compatObjectURL=URL.createObjectURL(compatSource);
+        const source=compatSource;
+        const opened=new Promise(resolve=>source.addEventListener('sourceopen',()=>resolve(true),{once:true}));
+        compatVideo.src=compatObjectURL;
+        return await Promise.race([opened,new Promise(resolve=>setTimeout(()=>resolve(false),5000))]);
+        """,arguments:[:],in:nil,contentWorld:.page) as? Bool
+        XCTAssertEqual(opened,true,"A local-only MMS must attach with remote playback disabled")
+        XCTAssertFalse(state.mediaSuspended)
+        // Real WebKit sourceopen on simulator; no video bytes/DRM/provider test.
+    }
+
 }
