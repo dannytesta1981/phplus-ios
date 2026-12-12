@@ -71,7 +71,10 @@ import WebKit
         state.resetForDataRemoval()
         await data.remove(.site)
         XCTAssertTrue(state.pageWasReset); XCTAssertTrue(state.recoveryVisible)
-        _ = state.prepareHost(url:state.entry!)
+        let nextHost = state.prepareHost(url:state.entry!)
+        let parent = try XCTUnwrap(window.rootViewController?.view)
+        parent.subviews.forEach { $0.removeFromSuperview() }
+        nextHost.frame = parent.bounds; parent.addSubview(nextHost); nextHost.layoutIfNeeded()
         XCTAssertNil(state.view?.url, "Deleting data must not replay a page or operation")
         state.openEntry()
         let next = try XCTUnwrap(state.view); try await ready(next)
