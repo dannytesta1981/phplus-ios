@@ -425,6 +425,7 @@ import WebKit
         window.fixturePlayPromise.catch(()=>{});
         HTMLMediaElement.prototype.play=function(){return window.fixturePlayPromise;};
         window.fixtureInstrumentedPlay=HTMLMediaElement.prototype.play;
+        true;
         """)
         state.setVideoDiagnostics(true)
         for _ in 0..<100 {
