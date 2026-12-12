@@ -23,6 +23,10 @@ function fixture({media, secure=true, policy=true}={}) {
     assert(!JSON.stringify(x.events).includes('PRIVATE_ERROR'));
   }
   f.listeners.error({message:'PRIVATE_PAGE'});f.listeners.unhandledrejection({reason:'PRIVATE_REASON'});
+  f.listeners.unhandledrejection({reason:{name:'NotAllowedError',get message(){throw Error('message must stay private')}}});
+  f.listeners.unhandledrejection({reason:{name:'NotSupportedError'}});
+  assert(f.events.some(e=>e.code==='playbackGestureDenied'));
+  assert(f.events.some(e=>e.code==='playbackPromiseUnsupported'));
   assert(f.events.some(e=>e.code==='jsError'));assert(f.events.some(e=>e.code==='promiseError'));
   assert(!JSON.stringify(f.events).includes('PRIVATE_')); assert(f.events.every(e=>Object.keys(e).join(',')==='code'));
   const fixed={};Object.defineProperty(fixed,'getUserMedia',{value:()=>Promise.resolve(stream),writable:false});

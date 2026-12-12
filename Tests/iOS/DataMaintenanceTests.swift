@@ -119,4 +119,65 @@ import WebKit
         XCTAssertLessThanOrEqual(view.frame.maxY,host.bounds.height+1)
         XCTAssertTrue(state.view === view); XCTAssertEqual(state.creationCount,1)
     }
+    func testDelayedSyntheticPlaybackUsesCompatibilityPolicyWithoutReload() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        XCTAssertEqual(view.configuration.mediaTypesRequiringUserActionForPlayback, [])
+        XCTAssertTrue(view.configuration.allowsInlineMediaPlayback)
+        view.load(URLRequest(url: URL(string: "https://localhost:8843/preview")!))
+        try await ready(view)
+        let playing = try await view.callAsyncJavaScript("""
+        const v=document.getElementById('preview'); v.muted=false;
+        await new Promise(resolve=>setTimeout(resolve,600));
+        await Promise.race([v.play(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('synthetic play timeout')),10000))]);
+        await new Promise(resolve=>setTimeout(resolve,300));
+        return !v.paused && v.readyState>=2 && v.currentTime>0;
+        """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+        XCTAssertEqual(playing, true)
+        XCTAssertFalse(state.mediaSuspended)
+        XCTAssertEqual(state.creationCount, 1)
+        XCTAssertEqual(state.initialLoadCount, 1)
+        // Synthetic MP4 fixture, no real stream/service, sound or DRM assertion.
+    }
+    func testStreamingReportOmitsOriginsAndRecordsNativeSuspension() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        state.events.removeAll(); state.streamingEvents.removeAll()
+        state.record("NAVIGAZIONE", "https://private.invalid/path?token=PRIVATE_TOKEN")
+        state.suspendAndCheckpoint()
+        XCTAssertTrue(state.streamingReport.contains("Interruzione richiesta da phplus: Passaggio in background"))
+        state.setAuthorization(true)
+        XCTAssertTrue(state.streamingReport.contains("Riproduzione nuovamente consentita"))
+        for secret in ["private.invalid", "localhost", "PRIVATE_TOKEN", "https://"] {
+            XCTAssertFalse(state.streamingReport.contains(secret))
+        }
+        XCTAssertTrue(state.streamingReport.contains("[+"))
+        XCTAssertFalse(state.mediaSuspended)
+        XCTAssertTrue(state.view === view)
+    }
+    func testPassivePlayerSignalsReachRedactedReportWithoutStoppingPlayback() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        state.streamingEvents.removeAll()
+        _ = try await view.callAsyncJavaScript("""
+        const v=document.createElement('video'); document.body.appendChild(v);
+        await new Promise(resolve=>setTimeout(resolve,100));
+        v.dispatchEvent(new Event('encrypted'));
+        v.dispatchEvent(new Event('waitingforkey'));
+        return true;
+        """, arguments: [:], in: nil, contentWorld: .page)
+        for _ in 0..<100 {
+            if state.streamingReport.contains("attesa della chiave DRM") { break }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        XCTAssertTrue(state.streamingReport.contains("segnala contenuto cifrato"))
+        XCTAssertTrue(state.streamingReport.contains("attesa della chiave DRM"))
+        XCTAssertFalse(state.streamingReport.contains("localhost"))
+        XCTAssertFalse(state.mediaSuspended)
+        // Synthetic DOM events test logging, not DRM detection/decryption success.
+    }
+
 }

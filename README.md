@@ -1,4 +1,4 @@
-# phplus 1.4 — Dati dei siti, tastiera e privacy
+# phplus 1.4.1 — Compatibilità e diagnosi streaming
 
 Aggiornamento dell'app esistente: bundle com.phplus.app, build 7, iPhone ARM64 iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle/identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
 
@@ -27,3 +27,13 @@ Le WebView root e popup usano vincoli Auto Layout verso UIKeyboardLayoutGuide in
 Controlla streaming registra solo readyState, networkState, pausa e codice errore del player. Il monitor passivo aggiunge eventi playing/waiting/stalled/error e non legge URL dei media, titoli o contenuti né chiama play/pause. Non è stato osservato il sito segnalato: cache/cookie sono un'ipotesi, non una diagnosi. Possibili altre cause sono rete/CDN, codec, DRM, player o limitazioni del sito in WKWebView. La sessione privata permette una prova con dati puliti senza distruggere il login normale.
 
 Face ID/codice, store persistente normale, ripristino consentito, consenso fotocamera e privacy background della 1.3.2 sono conservati. Nessun veto OpenAge o sospensione persistente dei media reintrodotti. Test automatizzati su dati selettivi, isolamento privato, geometria viewport e diagnostica; nessuna verifica reale di streaming/Face Scan/Safari privato su iPhone dichiarata superata.
+
+## Streaming 1.4.1, build 8
+
+Intervento mirato: WebView principali e popup vengono creati con `mediaTypesRequiringUserActionForPlayback = []`, tramite API pubblica WebKit, così i player che avviano/riprendono il video dopo operazioni asincrone non dipendono da un ulteriore gesto imposto dal contenitore. Questo può consentire autoplay e audio del sito mentre è aperto; phplus non chiama `play()` e continua a interrompere media al blocco/background. Nessuna autorizzazione camera/microfono è concessa automaticamente.
+
+L’errore 4 è ora etichettato come errore streaming, non come prova di limite volontario del sito. Monitor passivo di play/pause/metadati/cambio sorgente e segnali encrypted/waitingforkey; non legge initData, chiavi o sorgenti. Promise non gestite classificate per nome fisso, senza modificare il player o i risultati delle Promise. Gli eventi APP MEDIA indicano quando phplus richiede un’interruzione, con tempo relativo.
+
+Menu → Controlla streaming → Copia rapporto streaming: esporta solo eventi tecnici con tempo relativo e API disponibili, senza origine/URL/cookie/credenziali. La presenza di API EME, HLS o MediaSource non prova che lo stream o un DRM specifico siano supportati. Copia locale con scadenza di due minuti. Diagnostica e segnali JS sono indicativi e possono essere alterati dal sito.
+
+Questa è una build di compatibilità e diagnosi: non è stata osservata la sessione reale del sito segnalato. L’origine del blocco non è accertata; non si dichiara risolto lo streaming e non si rimuovono controlli di accesso/età/DRM. Nessun URL sito è incorporato o richiesto. Non si falsificano identità browser, token o verifiche. La sessione persistente, i dati configurati, la fotocamera e Face ID mantengono le politiche precedenti. Installare come aggiornamento senza disinstallare.

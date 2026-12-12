@@ -169,6 +169,8 @@ import AVFoundation
         try await waitFor { state.hasPopup }
         let popup = try XCTUnwrap(state.view)
         XCTAssertFalse(popup === view)
+        XCTAssertEqual(popup.configuration.mediaTypesRequiringUserActionForPlayback, [])
+        XCTAssertTrue(popup.configuration.allowsInlineMediaPlayback)
         try await ready(popup, path: "/scan-complete")
         state.returnToPortal()
         XCTAssertFalse(state.hasPopup); XCTAssertTrue(state.view === view)

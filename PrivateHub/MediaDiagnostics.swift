@@ -1,4 +1,14 @@
 import Foundation
+import WebKit
+
+// Public WebKit playback setting, applied before creating root and popup views.
+// This grants no camera consent, DRM entitlement, codec or server authorization.
+enum MediaPlaybackCompatibility {
+    static func apply(to configuration: WKWebViewConfiguration) {
+        configuration.allowsInlineMediaPlayback = true
+        configuration.mediaTypesRequiringUserActionForPlayback = []
+    }
+}
 
 enum MediaDiagnostics {
     static let script: String = {
@@ -14,7 +24,15 @@ enum MediaDiagnostics {
         "playbackAborted": ("STREAMING", "Caricamento media interrotto"),
         "playbackNetwork": ("STREAMING", "Errore di rete del player"),
         "playbackDecode": ("STREAMING", "Errore di decodifica media"),
-        "playbackUnsupported": ("LIMITAZIONE SITO", "Sorgente o formato media non supportato; possibile limite del player/WebKit"),
+        "playbackUnsupported": ("STREAMING", "MEDIA_ERR_SRC_NOT_SUPPORTED (4): sorgente non utilizzabile. Non dimostra un blocco del sito; possibili formato, risposta del server, player o DRM"),
+        "playbackPlay": ("STREAMING", "Avvio richiesto dal player"),
+        "playbackPause": ("STREAMING", "Player in pausa; confronta gli eventi APP MEDIA per verificare un intervento di phplus"),
+        "playbackMetadata": ("STREAMING", "Metadati del media caricati"),
+        "playbackEmptied": ("STREAMING", "Sorgente del player azzerata o sostituita"),
+        "playbackEncrypted": ("PLAYER", "Il player segnala contenuto cifrato; nessun dato o chiave intercettato"),
+        "playbackWaitingForKey": ("PLAYER", "Il player segnala attesa della chiave DRM; nessun tentativo di aggiramento"),
+        "playbackGestureDenied": ("PLAYER", "Promise rifiutata con NotAllowedError: possibile gesto utente, policy o consenso. Non attribuisce la causa al solo video"),
+        "playbackPromiseUnsupported": ("PLAYER", "Promise rifiutata con NotSupportedError: possibile sorgente o API non supportata"),
         "playbackUnknown": ("STREAMING", "Errore player non classificato"),
         "secure": ("CONTESTO", "Contesto sicuro disponibile"),
         "insecure": ("LIMITAZIONE SITO", "Contesto non sicuro: acquisizione non disponibile"),

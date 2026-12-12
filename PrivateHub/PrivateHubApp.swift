@@ -266,13 +266,38 @@ struct PortalEditor: View {
     func inspectPlayback() {
         guard let view = view else { return }
         Task { @MainActor [weak self] in
+            self?.recordStreaming("APP MEDIA", "Controllo: app attiva=\(UIApplication.shared.applicationState == .active), sbloccata=\(self?.authorized == true), sospesa da app=\(self?.mediaSuspended == true), finestra visibile=\(view.window?.isHidden == false)")
+            let capabilities = try? await view.callAsyncJavaScript("return {mediaSource:typeof MediaSource!=='undefined',managedMediaSource:typeof ManagedMediaSource!=='undefined',eme:typeof navigator.requestMediaKeySystemAccess==='function',legacyKeys:typeof WebKitMediaKeys!=='undefined',hls:!!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),mp4:!!document.createElement('video').canPlayType('video/mp4')};", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+            if let capabilities = capabilities {
+                let names = ["mediaSource", "managedMediaSource", "eme", "legacyKeys", "hls", "mp4"]
+                // Export only fixed labels and boolean values, never a site-provided string.
+                let flags = names.map { key in key + "=" + ((capabilities[key] as? Bool).map { $0 ? "sì" : "no" } ?? "non osservabile") }.joined(separator: ", ")
+                self?.recordStreaming("PLAYER", "API/formati dichiarati: " + flags + ". Non verifica codec specifico, licenza DRM o accesso al video")
+            }
             let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
-            guard let result = result else { self?.record("STREAMING", "Nessun dato osservabile: video incorporato, player protetto o script non disponibile"); return }
-            if result.isEmpty { self?.record("STREAMING", "Nessun player osservabile nel documento principale; può essere in un iframe o protetto") }
+            guard let result = result else { self?.recordStreaming("STREAMING", "Nessun dato osservabile: video incorporato, player protetto o script non disponibile"); return }
+            if result.isEmpty { self?.recordStreaming("STREAMING", "Nessun player osservabile nel documento principale; può essere in un iframe o protetto") }
             for item in result {
-                self?.record("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
+                self?.recordStreaming("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
             }
         }
+    }
+    @Published var streamingEvents: [String] = []
+    private let diagnosticStart = ProcessInfo.processInfo.systemUptime
+    func recordStreaming(_ category: String, _ detail: String) {
+        let seconds = ProcessInfo.processInfo.systemUptime - diagnosticStart
+        let event = String(format: "[+%.2fs]", seconds) + " [" + category + "] " + detail
+        streamingEvents.append(event)
+        if streamingEvents.count > 120 { streamingEvents.removeFirst(streamingEvents.count - 120) }
+        record(category, detail)
+    }
+    var streamingReport: String {
+        "phplus 1.4.1 (8) — rapporto streaming senza indirizzi\n" +
+        "iOS " + UIDevice.current.systemVersion + "\n" +
+        "Sessione " + (isPrivate ? "temporanea" : "persistente") +
+        "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
+        "Nessun URL, origine, cookie, token o dato del contenuto. I segnali del sito non sono una prova definitiva.\n" +
+        streamingEvents.joined(separator: "\n")
     }
     @Published var error: String?
     @Published var events: [String] = []
@@ -296,7 +321,7 @@ struct PortalEditor: View {
     func setAuthorization(_ allowed: Bool) {
         authorized = allowed
         if allowed { loadInitialIfNeeded(); retainedCoordinator?.resumeMediaIfAllowed() }
-        else { retainedCoordinator?.suspendCapture() }
+        else { retainedCoordinator?.suspendCapture(reason: "Blocco di sicurezza") }
     }
     func loadInitialIfNeeded() {
         guard authorized, initialLoadCount == 0, let view = retainedCoordinator?.windows.first, let url = restoredURL ?? entry else { return }
@@ -352,7 +377,7 @@ struct PortalEditor: View {
                 // and explicit Close/lock still stop capture synchronously.
                 Task { @MainActor [weak self, weak host] in
                     guard host?.window == nil else { return }
-                    self?.retainedCoordinator?.suspendCapture()
+                    self?.retainedCoordinator?.suspendCapture(reason: "WebView scollegata dalla finestra")
                 }
             }
         }
@@ -360,7 +385,7 @@ struct PortalEditor: View {
         configuration.websiteDataStore = websiteDataStore
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
-        configuration.allowsInlineMediaPlayback = true
+        MediaPlaybackCompatibility.apply(to: configuration)
         configuration.allowsPictureInPictureMediaPlayback = false
         configuration.allowsAirPlayForMediaPlayback = false
         configuration.userContentController.addUserScript(WKUserScript(source: MediaDiagnostics.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
@@ -373,7 +398,7 @@ struct PortalEditor: View {
     }
     func didCreate() { creationCount += 1 }
     func suspendAndCheckpoint() {
-        retainedCoordinator?.suspendCapture()
+        retainedCoordinator?.suspendCapture(reason: "Passaggio in background")
         checkpoint()
     }
     func dispose() {
@@ -463,7 +488,7 @@ struct PortalBrowser: View {
                 Button("Torna al portale") { state.returnToPortal() }.accessibilityIdentifier("returnToPortal")
                 Spacer()
                 Button { state.view?.endEditing(true) } label: { Image(systemName: "keyboard.chevron.compact.down") }.accessibilityLabel("Nascondi tastiera")
-                Button("Chiudi") { state.retainedCoordinator?.suspendCapture(); dismiss() }
+                Button("Chiudi") { state.retainedCoordinator?.suspendCapture(reason: "Chiusura del portale"); dismiss() }
             }.padding(10)
             if let message = state.error { Text(message).font(.footnote).padding().accessibilityIdentifier("webError") }
             if let status = browser.status { Text(status).font(.footnote).padding(8) }
@@ -518,7 +543,7 @@ struct PortalBrowser: View {
             guard startSystemBrowser else { return }
             startSystemBrowser = false
             guard security.unlocked, state.authorized, UIApplication.shared.applicationState == .active else { return }
-            state.retainedCoordinator?.suspendCapture()
+            state.retainedCoordinator?.suspendCapture(reason: "Apertura browser esterno")
             browser.open(portal: state.entry)
             state.record("AGEKEY", "Apertura esplicita dell’ingresso del portale nel browser esterno richiesta. Nessun esito o sessione trasferito")
         }) {
@@ -529,16 +554,22 @@ struct PortalBrowser: View {
             NavigationStack {
                 List {
                     Section { Text("Solo eventi tecnici locali. Nessuna foto, credenziale, percorso URL o testo delle pagine viene registrato. Le origini dei siti sono visibili solo qui. I segnali JavaScript sono indicativi: il sito può alterarli.") }
+                    Section("Rapporto streaming senza indirizzi") {
+                        Button("Copia rapporto streaming") {
+                            UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: state.streamingReport]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                        }
+                        Text("Copia solo eventi video e interruzioni dell’app, senza domini, URL o dati del sito. La copia scade dopo due minuti.").font(.caption)
+                    }
                     Section("Eventi recenti") {
                         ForEach(Array(state.events.enumerated()), id: \.offset) { _, event in Text(event).font(.caption.monospaced()).textSelection(.enabled) }
                     }
                     Section {
                         Button("Aggiorna stato iOS") { state.captureStatus() }
                         Button("Impostazioni di phplus") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
-                        Button("Cancella diagnostica") { state.events.removeAll() }
+                        Button("Cancella diagnostica") { state.events.removeAll(); state.streamingEvents.removeAll() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.4")
+                .navigationTitle("Diagnostica 1.4.1")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -610,7 +641,7 @@ struct BrowserView: UIViewRepresentable {
             cancelPendingDialog()
             for view in windows { view.stopLoading() }
             if windows.count > 1 { close(windows[1]) }
-            suspendCapture()
+            suspendCapture(reason: "Recupero della navigazione richiesto")
         }
         func returnToPortal() {
             let hadPopup = windows.count > 1
@@ -644,12 +675,15 @@ struct BrowserView: UIViewRepresentable {
         }
         func resumeMediaIfAllowed() {
             guard state.authorized, !state.recoveryVisible, UIApplication.shared.applicationState == .active, host?.window?.isHidden == false else { return }
+            if state.mediaSuspended { state.recordStreaming("APP MEDIA", "Riproduzione nuovamente consentita; nessun avvio automatico da phplus") }
             state.mediaSuspended = false
             // Do not force-play the site's previous stream or obtain a new stream.
             // No persistent WebKit suspension is used; the page may request capture.
         }
-        func suspendCapture() {
+        func suspendCapture() { suspendCapture(reason: "Protezione privacy / chiusura sessione") }
+        func suspendCapture(reason: String) {
             guard !state.mediaSuspended else { return }
+            state.recordStreaming("APP MEDIA", "Interruzione richiesta da phplus: " + reason)
             state.mediaSuspended = true
             cancelPendingDialog()
             for view in windows {
@@ -801,6 +835,7 @@ struct BrowserView: UIViewRepresentable {
             guard let host = host, windows.count < 4, navigationAction.targetFrame == nil else { state.record("POPUP", "Finestra non aperta: limite massimo raggiunto"); return nil }
             if let scheme = navigationAction.request.url?.scheme?.lowercased(), !["https", "about"].contains(scheme) { state.record("POPUP", "Protocollo popup non consentito"); return nil }
             // Use WebKit's supplied configuration: keeps opener semantics and shared storage.
+            MediaPlaybackCompatibility.apply(to: configuration)
             configuration.allowsPictureInPictureMediaPlayback = false
             configuration.allowsAirPlayForMediaPlayback = false
             let popup = WKWebView(frame: host.bounds, configuration: configuration)
@@ -816,6 +851,10 @@ struct BrowserView: UIViewRepresentable {
             let frame = message.frameInfo.isMainFrame ? "principale" : "incorporato"
             let site = origin.host.isEmpty ? "origine opaca" : origin.host
             state.record(detail.0, "\(site) [\(frame)]: \(detail.1)")
+            if ["STREAMING", "PLAYER", "ERRORE JAVASCRIPT"].contains(detail.0) {
+                // Only trusted fixed descriptions, never origin/URL or event payloads.
+                state.recordStreaming(detail.0, "[\(frame)] " + detail.1)
+            }
         }
     }
 }

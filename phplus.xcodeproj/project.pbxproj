@@ -1,0 +1,479 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		08E61255E4961ECA423C3F1B /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87015AF8829D0C729A056706 /* LifecycleTests.swift */; };
+		15F405F6F4B0A6DA1D837274 /* MediaPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8939D2128E66DB4752799E47 /* MediaPrivacy.swift */; };
+		383946A1E7488976F8E804D7 /* media-diagnostics.js in Resources */ = {isa = PBXBuildFile; fileRef = C5F84B2A72A1F9EAB8DE5A31 /* media-diagnostics.js */; };
+		39EDD25F567BBA29152D531E /* MediaDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = D84A8C4F24A2FE3EAA735E33 /* MediaDiagnostics.swift */; };
+		524CF0537B549E50ECD1F689 /* PrivateHubApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 78E2E3432BA1EFD1FF148867 /* PrivateHubApp.swift */; };
+		593B8E92FE438FAB2A3A7FE8 /* SecurityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6DA313981058CFFC90A868F /* SecurityController.swift */; };
+		5BA08D3AA11CD531A95B8948 /* Restoration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 752FFA46F9757FDB5A960EBF /* Restoration.swift */; };
+		6335867D27E1B185D54A23F8 /* AgeKeyPrivacyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C6B89D93C8CDC170962344FC /* AgeKeyPrivacyTests.swift */; };
+		6B1AD9180A1F3E6728278F96 /* FaceScanRegressionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BA81790A17685CF8B345554 /* FaceScanRegressionTests.swift */; };
+		6C80712206C3C0CFF794524B /* WebNavigationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */; };
+		A24FE653ECD659974FA0E0B3 /* SystemBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71E371FB53560E95373DCEC4 /* SystemBrowser.swift */; };
+		AF18E4E0E7FEECA0917FCBD0 /* BackgroundCheckpoint.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7482F2063AD766C4E255710 /* BackgroundCheckpoint.swift */; };
+		B6980BBF34A76B9F8F148809 /* CapturePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFFC67AAE569E74552FC5191 /* CapturePolicy.swift */; };
+		FAC23823EE34AFB7C9737A1B /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 6E8EC0BFB92CF9CC3884ED4D /* Assets.xcassets */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		2F52E6D95286D720C2F97B64 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EB22888E2E9A90858F4F04CC /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 4DF651EB2B45018D1688E4F5;
+			remoteInfo = phplus;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNavigationPolicy.swift; sourceTree = "<group>"; };
+		6E8EC0BFB92CF9CC3884ED4D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		71E371FB53560E95373DCEC4 /* SystemBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SystemBrowser.swift; sourceTree = "<group>"; };
+		752FFA46F9757FDB5A960EBF /* Restoration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Restoration.swift; sourceTree = "<group>"; };
+		78E2E3432BA1EFD1FF148867 /* PrivateHubApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrivateHubApp.swift; sourceTree = "<group>"; };
+		87015AF8829D0C729A056706 /* LifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LifecycleTests.swift; sourceTree = "<group>"; };
+		8939D2128E66DB4752799E47 /* MediaPrivacy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaPrivacy.swift; sourceTree = "<group>"; };
+		8BA81790A17685CF8B345554 /* FaceScanRegressionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceScanRegressionTests.swift; sourceTree = "<group>"; };
+		A7482F2063AD766C4E255710 /* BackgroundCheckpoint.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundCheckpoint.swift; sourceTree = "<group>"; };
+		B2FE8F320E15A01E4950B3DE /* phplusTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = phplusTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		C5F84B2A72A1F9EAB8DE5A31 /* media-diagnostics.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = "media-diagnostics.js"; sourceTree = "<group>"; };
+		C6B89D93C8CDC170962344FC /* AgeKeyPrivacyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgeKeyPrivacyTests.swift; sourceTree = "<group>"; };
+		D84A8C4F24A2FE3EAA735E33 /* MediaDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MediaDiagnostics.swift; sourceTree = "<group>"; };
+		DFFC67AAE569E74552FC5191 /* CapturePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePolicy.swift; sourceTree = "<group>"; };
+		ED77701CAA2064F80D92FD37 /* phplus.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = phplus.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F6DA313981058CFFC90A868F /* SecurityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SecurityController.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		4ECFCC1F17259CFC95264471 = {
+			isa = PBXGroup;
+			children = (
+				7F5F0E8661D96E599B50F90E /* iOS */,
+				94E9F5A9A9976754FC409CA2 /* PrivateHub */,
+				B7476D5C313116F0B45F0FE3 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		7F5F0E8661D96E599B50F90E /* iOS */ = {
+			isa = PBXGroup;
+			children = (
+				C6B89D93C8CDC170962344FC /* AgeKeyPrivacyTests.swift */,
+				8BA81790A17685CF8B345554 /* FaceScanRegressionTests.swift */,
+				87015AF8829D0C729A056706 /* LifecycleTests.swift */,
+			);
+			name = iOS;
+			path = Tests/iOS;
+			sourceTree = "<group>";
+		};
+		94E9F5A9A9976754FC409CA2 /* PrivateHub */ = {
+			isa = PBXGroup;
+			children = (
+				6E8EC0BFB92CF9CC3884ED4D /* Assets.xcassets */,
+				A7482F2063AD766C4E255710 /* BackgroundCheckpoint.swift */,
+				DFFC67AAE569E74552FC5191 /* CapturePolicy.swift */,
+				C5F84B2A72A1F9EAB8DE5A31 /* media-diagnostics.js */,
+				D84A8C4F24A2FE3EAA735E33 /* MediaDiagnostics.swift */,
+				8939D2128E66DB4752799E47 /* MediaPrivacy.swift */,
+				78E2E3432BA1EFD1FF148867 /* PrivateHubApp.swift */,
+				752FFA46F9757FDB5A960EBF /* Restoration.swift */,
+				F6DA313981058CFFC90A868F /* SecurityController.swift */,
+				71E371FB53560E95373DCEC4 /* SystemBrowser.swift */,
+				455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */,
+			);
+			path = PrivateHub;
+			sourceTree = "<group>";
+		};
+		B7476D5C313116F0B45F0FE3 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				ED77701CAA2064F80D92FD37 /* phplus.app */,
+				B2FE8F320E15A01E4950B3DE /* phplusTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		4DF651EB2B45018D1688E4F5 /* phplus */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DF52B700EC8A56C21CA78F3B /* Build configuration list for PBXNativeTarget "phplus" */;
+			buildPhases = (
+				DD03F01D4A281D750DCA3250 /* Sources */,
+				8ABBC338DF3493EF054CE682 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = phplus;
+			packageProductDependencies = (
+			);
+			productName = phplus;
+			productReference = ED77701CAA2064F80D92FD37 /* phplus.app */;
+			productType = "com.apple.product-type.application";
+		};
+		50F660E0A8F390B143311D35 /* phplusTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DB3F976F974ACC26A61C28CF /* Build configuration list for PBXNativeTarget "phplusTests" */;
+			buildPhases = (
+				C43123E2979819D791FE1505 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				E2DFB71FD55DEF9D1E0BE623 /* PBXTargetDependency */,
+			);
+			name = phplusTests;
+			packageProductDependencies = (
+			);
+			productName = phplusTests;
+			productReference = B2FE8F320E15A01E4950B3DE /* phplusTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EB22888E2E9A90858F4F04CC /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					4DF651EB2B45018D1688E4F5 = {
+						ProvisioningStyle = Manual;
+					};
+					50F660E0A8F390B143311D35 = {
+						ProvisioningStyle = Manual;
+					};
+				};
+			};
+			buildConfigurationList = 54FB8432EAFFDC93E427AE8F /* Build configuration list for PBXProject "phplus" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 4ECFCC1F17259CFC95264471;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = B7476D5C313116F0B45F0FE3 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				4DF651EB2B45018D1688E4F5 /* phplus */,
+				50F660E0A8F390B143311D35 /* phplusTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		8ABBC338DF3493EF054CE682 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FAC23823EE34AFB7C9737A1B /* Assets.xcassets in Resources */,
+				383946A1E7488976F8E804D7 /* media-diagnostics.js in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		C43123E2979819D791FE1505 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6335867D27E1B185D54A23F8 /* AgeKeyPrivacyTests.swift in Sources */,
+				6B1AD9180A1F3E6728278F96 /* FaceScanRegressionTests.swift in Sources */,
+				08E61255E4961ECA423C3F1B /* LifecycleTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DD03F01D4A281D750DCA3250 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AF18E4E0E7FEECA0917FCBD0 /* BackgroundCheckpoint.swift in Sources */,
+				B6980BBF34A76B9F8F148809 /* CapturePolicy.swift in Sources */,
+				39EDD25F567BBA29152D531E /* MediaDiagnostics.swift in Sources */,
+				15F405F6F4B0A6DA1D837274 /* MediaPrivacy.swift in Sources */,
+				524CF0537B549E50ECD1F689 /* PrivateHubApp.swift in Sources */,
+				5BA08D3AA11CD531A95B8948 /* Restoration.swift in Sources */,
+				593B8E92FE438FAB2A3A7FE8 /* SecurityController.swift in Sources */,
+				A24FE653ECD659974FA0E0B3 /* SystemBrowser.swift in Sources */,
+				6C80712206C3C0CFF794524B /* WebNavigationPolicy.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		E2DFB71FD55DEF9D1E0BE623 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 4DF651EB2B45018D1688E4F5 /* phplus */;
+			targetProxy = 2F52E6D95286D720C2F97B64 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		3267AB3FE921C3F2A5D67E99 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/phplus.app/phplus";
+			};
+			name = Release;
+		};
+		59A29BDE301BD6FF20BC4B70 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_NAME = phplus;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		5C6D65C97847C29F0B07001B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 8;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = phplus;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Consenti ai siti che autorizzi di usare la fotocamera per la verifica dell’identità. Nessuna immagine viene raccolta dall’app.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Sblocca l'accesso ai tuoi portali privati.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Consenti ai siti che autorizzi di usare il microfono quando richiesto dal loro flusso di verifica.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.4.1;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		80E85EC347B1E41E686F0684 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGNING_ALLOWED = NO;
+				CODE_SIGN_STYLE = Manual;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 8;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = phplus;
+				INFOPLIST_KEY_NSCameraUsageDescription = "Consenti ai siti che autorizzi di usare la fotocamera per la verifica dell’identità. Nessuna immagine viene raccolta dall’app.";
+				INFOPLIST_KEY_NSFaceIDUsageDescription = "Sblocca l'accesso ai tuoi portali privati.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Consenti ai siti che autorizzi di usare il microfono quando richiesto dal loro flusso di verifica.";
+				INFOPLIST_KEY_NSSupportsLiveActivities = NO;
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.4.1;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.app;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		95D1848B7D55C0B36B82192B /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.tests;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/phplus.app/phplus";
+			};
+			name = Debug;
+		};
+		9A2F24811501C67A1056F8DE /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_KEY_UIUserInterfaceStyle = Dark;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_NAME = phplus;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		54FB8432EAFFDC93E427AE8F /* Build configuration list for PBXProject "phplus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				80E85EC347B1E41E686F0684 /* Debug */,
+				5C6D65C97847C29F0B07001B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DB3F976F974ACC26A61C28CF /* Build configuration list for PBXNativeTarget "phplusTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				95D1848B7D55C0B36B82192B /* Debug */,
+				3267AB3FE921C3F2A5D67E99 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		DF52B700EC8A56C21CA78F3B /* Build configuration list for PBXNativeTarget "phplus" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				9A2F24811501C67A1056F8DE /* Debug */,
+				59A29BDE301BD6FF20BC4B70 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = EB22888E2E9A90858F4F04CC /* Project object */;
+}

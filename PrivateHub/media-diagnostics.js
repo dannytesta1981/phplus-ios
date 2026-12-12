@@ -17,7 +17,14 @@
   reportContext();
   document.addEventListener('DOMContentLoaded', reportContext, {once: true});
   window.addEventListener('error', () => emit('jsError'));
-  window.addEventListener('unhandledrejection', () => emit('promiseError'));
+  window.addEventListener('unhandledrejection', event => {
+    emit('promiseError');
+    // Fixed categories only; never read the message, stack, URL or media data.
+    try {
+      if (event.reason && event.reason.name === 'NotAllowedError') emit('playbackGestureDenied');
+      if (event.reason && event.reason.name === 'NotSupportedError') emit('playbackPromiseUnsupported');
+    } catch (_) {}
+  });
   const media = navigator.mediaDevices;
   if (!media || typeof media.getUserMedia !== 'function') return;
   const original = media.getUserMedia;
@@ -48,6 +55,9 @@
     for (const element of media) {
       if (seen.has(element)) continue;
       seen.add(element);
+      for (const [name, code] of [['play','playbackPlay'],['pause','playbackPause'],['loadedmetadata','playbackMetadata'],['emptied','playbackEmptied'],['encrypted','playbackEncrypted'],['waitingforkey','playbackWaitingForKey']]) {
+        element.addEventListener(name, () => emit(code));
+      }
       element.addEventListener('playing', () => emit('playbackPlaying'));
       element.addEventListener('waiting', () => emit('playbackWaiting'));
       element.addEventListener('stalled', () => emit('playbackStalled'));
