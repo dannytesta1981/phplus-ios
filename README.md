@@ -1,4 +1,4 @@
-# phplus 1.4.3 — Conservazione della compatibilità video
+# phplus 1.4.4 — Gesto nativo di ritorno limitato al bordo
 
 Aggiornamento dell'app esistente: bundle com.phplus.app, build 7, iPhone ARM64 iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle/identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
 
@@ -55,3 +55,11 @@ Dopo l’attivazione esplicita, la 1.4.3 osserva anche quell’attributo e tenta
 Il rapporto conserva separatamente l’esito dell’ultimo comando nativo, anche quando il log circolare lo ha perso, e indica se il recupero è presente nel documento corrente, quanti ripristini ha fatto e se ha raggiunto il limite. Non attribuisce più l’assenza del log alla mancata pressione del comando. Gli stati JS restano indicativi. Il sito reale e l’effettiva risoluzione dello streaming richiedono verifica su iPhone.
 
 Le WebView principali e i popup non attivano più allowsBackForwardNavigationGestures: gli swipe orizzontali nella pagina restano al sito. Indietro/Avanti restano nei pulsanti; il gesto dal bordo del NavigationStack è quello di sistema. Non vengono aggiunti riconoscitori personalizzati né intercettati eventi touch della pagina. La sensibilità reale va verificata su iPhone.
+
+## 1.4.4, build 11
+
+La 1.4.3 disabilitava il gesto di cronologia WKWebView ma lasciava attivo il riconoscitore di ritorno dell’intero contenuto del UINavigationController, disponibile da iOS 26. BrowserNavigationGestureScope, applicato solo al portale visibile, imposta isEnabled=false sul pubblico interactiveContentPopGestureRecognizer, conserva il valore originale e lo ripristina quando la schermata scompare o il rappresentabile viene rimosso. Riapplica la scelta durante comparsa e layout per i cambiamenti del contenitore SwiftUI. Non modifica interactivePopGestureRecognizer (gesto dal bordo), delegati di gesti, recognizer del sito o pan della scroll view. Pulsanti Indietro/Avanti, Home, Chiudi restano disponibili. La sensibilità reale va verificata sul dispositivo.
+
+Fonte primaria: https://developer.apple.com/documentation/uikit/uinavigationcontroller/interactivecontentpopgesturerecognizer/ . La presenza di questo livello non gestito nella 1.4.3 è verificata nel codice; senza il sito reale non è una dimostrazione di quale riconoscitore abbia intercettato ogni gesto segnalato.
+
+Il codice MMS e gli osservatori video della 1.4.3 restano invariati. Il rapporto iPhone 1.4.3 ricevuto indica ultimo comando non registrato e recupero assente nel documento corrente; non è una prova di riproduzione dopo applicazione del recupero, né un motivo per modificare ulteriormente codec/DRM o cookie. Nessuna risoluzione dello streaming reale viene dichiarata.

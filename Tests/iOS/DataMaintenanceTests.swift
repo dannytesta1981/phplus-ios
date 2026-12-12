@@ -1,4 +1,5 @@
 import XCTest
+import SwiftUI
 import WebKit
 @testable import phplus
 
@@ -276,6 +277,52 @@ import WebKit
         let next = try await view.evaluateJavaScript("typeof window[Symbol.for('phplus.local-video-compatibility')]==='undefined' && document.cookie.includes('repair_fixture=ok')") as? Bool
         XCTAssertEqual(next,true,"No automatic compatibility hook in the next document; cookies remain")
         XCTAssertTrue(state.view === view)
+    }
+
+    func testNativeFullContentBackGestureIsScopedWhileEdgeAndButtonsRemainAvailable() async throws {
+        guard #available(iOS 26.0, *) else { throw XCTSkip("Full-content pop API requires iOS 26") }
+        for _ in 0..<200 {
+            if UIApplication.shared.applicationState == .active { break }
+            try await Task.sleep(nanoseconds:100_000_000)
+        }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive })
+        let nav=UINavigationController(rootViewController:UIViewController())
+        nav.loadViewIfNeeded()
+        let page=UIHostingController(rootView:Text("Synthetic portal").background(BrowserNavigationGestureScope().frame(width:0,height:0)))
+        nav.pushViewController(page,animated:false)
+        let full=try XCTUnwrap(nav.interactiveContentPopGestureRecognizer)
+        let edge=try XCTUnwrap(nav.interactivePopGestureRecognizer)
+        full.isEnabled=true; edge.isEnabled=true
+        let window=UIWindow(windowScene:scene); window.frame=CGRect(x:0,y:0,width:390,height:844);window.rootViewController=nav
+        window.makeKeyAndVisible(); nav.view.layoutIfNeeded()
+        defer { window.isHidden=true }
+        func findScope(_ root:UIViewController) -> BrowserNavigationGestureController? {
+            if let scope=root as? BrowserNavigationGestureController { return scope }
+            for child in root.children { if let scope=findScope(child) { return scope } }
+            return nil
+        }
+        var scope:BrowserNavigationGestureController?
+        for _ in 0..<200 {
+            scope=findScope(page)
+            if scope != nil && !full.isEnabled { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        let controller=try XCTUnwrap(scope)
+        XCTAssertFalse(full.isEnabled,"The full-content recognizer must be disabled through the actual SwiftUI embedding")
+        XCTAssertTrue(edge.isEnabled,"The public leading-edge recognizer is unchanged")
+        full.isEnabled=true // A container/layout update can re-enable its recognizer.
+        controller.requestUpdate()
+        XCTAssertFalse(full.isEnabled)
+        controller.beginAppearanceTransition(false,animated:false); controller.endAppearanceTransition()
+        XCTAssertTrue(full.isEnabled,"Leaving the browser restores the state captured on entry")
+        XCTAssertTrue(edge.isEnabled)
+        controller.beginAppearanceTransition(true,animated:false); controller.endAppearanceTransition()
+        XCTAssertFalse(full.isEnabled)
+        XCTAssertTrue(edge.isEnabled)
+        let popped=nav.popViewController(animated:false)
+        XCTAssertTrue(popped === page,"Explicit native Back remains available")
+        XCTAssertEqual(nav.viewControllers.count,1)
+        // Real UIKit recognizers/SwiftUI containment; no physical swipe/site test.
     }
 
 }

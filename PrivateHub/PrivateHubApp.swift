@@ -322,7 +322,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.4.3 (10) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.4.4 (11) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -548,6 +548,7 @@ struct PortalBrowser: View {
         }
         .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
         .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
+        .background(BrowserNavigationGestureScope().frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true))
         .navigationTitle(state.isPrivate ? "Privata · " + portal.title : portal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -609,7 +610,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.4.3")
+                .navigationTitle("Diagnostica 1.4.4")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

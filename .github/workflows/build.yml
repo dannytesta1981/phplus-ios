@@ -28,7 +28,7 @@ jobs:
           set -o pipefail
           mkdir -p dist
           RUNTIME=$(xcrun simctl list runtimes -j | python3 -c 'import json,sys; r=[r for r in json.load(sys.stdin)["runtimes"] if r.get("isAvailable") and "iOS" in r["name"]]; assert r; print(sorted(r,key=lambda r:tuple(map(int,r["version"].split("."))))[-1]["identifier"])')
-          DEVICE=$(xcrun simctl create phplus-1-4-3-tests com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
+          DEVICE=$(xcrun simctl create phplus-1-4-4-tests com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro "$RUNTIME")
           echo "$RUNTIME" > dist/simulator-runtime.txt
           echo "$DEVICE" > /tmp/phplus-simulator-id
           xcrun simctl boot "$DEVICE"
@@ -67,8 +67,8 @@ jobs:
           cp -R build/Build/Products/Release-iphoneos/phplus.app dist/Payload/
           APP=dist/Payload/phplus.app
           test "$(lipo -archs "$APP/phplus")" = arm64
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 1.4.3
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 10
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 1.4.4
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 11
           /usr/libexec/PlistBuddy -c 'Print :NSFaceIDUsageDescription' "$APP/Info.plist"
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist")"
           test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$APP/Info.plist")"
@@ -82,17 +82,17 @@ jobs:
           xcrun vtool -show-build "$APP/phplus" | tee dist/verification.txt
           grep -q 'platform IOS' dist/verification.txt
           cd dist
-          zip -qry phplus-1.4.3-unsigned.ipa Payload
-          unzip -t phplus-1.4.3-unsigned.ipa
-          shasum -a 256 phplus-1.4.3-unsigned.ipa > SHA256SUMS.txt
+          zip -qry phplus-1.4.4-unsigned.ipa Payload
+          unzip -t phplus-1.4.4-unsigned.ipa
+          shasum -a 256 phplus-1.4.4-unsigned.ipa > SHA256SUMS.txt
           cd ..
-          zip -qry dist/phplus-1.4.3-source.zip PrivateHub phplus.xcodeproj project.yml README.md REGRESSIONS-1.3.2.md .github Tests
+          zip -qry dist/phplus-1.4.4-source.zip PrivateHub phplus.xcodeproj project.yml README.md REGRESSIONS-1.3.2.md .github Tests
       - uses: actions/upload-artifact@v4
         with:
-          name: phplus-1.4.3
+          name: phplus-1.4.4
           path: |
-            dist/phplus-1.4.3-unsigned.ipa
-            dist/phplus-1.4.3-source.zip
+            dist/phplus-1.4.4-unsigned.ipa
+            dist/phplus-1.4.4-source.zip
             dist/verification.txt
             dist/SHA256SUMS.txt
             dist/simulator-runtime.txt
