@@ -56,7 +56,7 @@ import AVFoundation
         XCTAssertTrue(view.configuration.websiteDataStore === phplusState.websiteDataStore, "Both comparison modes must use the same persistent store")
         XCTAssertTrue(view.configuration.allowsInlineMediaPlayback)
         XCTAssertEqual(view.configuration.mediaTypesRequiringUserActionForPlayback, defaults.mediaTypesRequiringUserActionForPlayback)
-        XCTAssertNil(view.customUserAgent)
+        XCTAssertEqual(view.customUserAgent, WKWebView(frame: .zero, configuration: WKWebViewConfiguration()).customUserAgent)
         XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
         host.removeFromSuperview()
         for _ in 0..<5 { await Task.yield() }
@@ -100,7 +100,7 @@ import AVFoundation
         try await waitFor { state.retainedCoordinator?.windows.count == 2 }
         let popup = try XCTUnwrap(state.retainedCoordinator?.windows.last)
         XCTAssertTrue(popup.configuration.websiteDataStore === view.configuration.websiteDataStore)
-        XCTAssertNil(popup.customUserAgent)
+        XCTAssertEqual(popup.customUserAgent, WKWebView(frame: .zero, configuration: WKWebViewConfiguration()).customUserAgent)
         XCTAssertTrue(popup.configuration.userContentController.userScripts.isEmpty)
         XCTAssertTrue(popup.configuration.allowsInlineMediaPlayback)
         state.retainedCoordinator?.closeAllPopups()
