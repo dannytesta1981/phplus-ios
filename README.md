@@ -1,6 +1,31 @@
-# phplus 1.4.4 — Gesto nativo di ritorno limitato al bordo
+# phplus 1.6 (14) — Inizializzazione player iOS e diagnostica mirata
 
-Aggiornamento dell'app esistente: bundle com.phplus.app, build 7, iPhone ARM64 iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle/identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
+Aggiornamento dell’app esistente: bundle `com.phplus.app`, iPhone ARM64, iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle e identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
+
+## Evento applicativo identificato e correzione
+
+Nel codice 1.5.0 il distacco del contenitore dalla finestra (`BrowserHost.didMoveToWindow`) poteva invocare `suspendCapture(reason: "WebView scollegata dalla finestra")`. Quel metodo richiede sia `closeAllMediaPresentations()` sia `pauseAllMediaPlayback()`. Una transizione del player WebKit non deve essere trattata come background o chiusura del portale: la 1.6 legge `WKWebView.fullscreenState` e non sospende per distacco mentre una presentazione fullscreen è in ingresso, attiva o in uscita.
+
+Restano invariati gli arresti intenzionali per background reale, blocco Face ID/codice, chiusura del portale, recupero, pulizia e distruzione della sessione. Un test iOS verifica anche che il distacco senza fullscreen continui a sospendere i media. Le schermate privacy esistenti non sono state usate come spiegazione dell’oscuramento: sono opache e coprono l’intera scena.
+
+Questa è una correzione di un comando di pausa/chiusura presente nell’app, non la prova che il servizio reale sia già compatibile. Per confermare la sequenza sul sito interessato serve il rapporto 1.6 raccolto durante il problema; nessuna risoluzione dello streaming reale viene dichiarata senza quel riscontro.
+
+## Diagnostica video opzionale
+
+La diagnostica è disabilitata per impostazione predefinita. Per il test:
+
+1. Aprire phplus → **Impostazioni** → **Diagnostica video** → attivare **Registra eventi tecnici**.
+2. Aprire il portale, ricaricare la pagina e ripetere l’apertura del video senza attivare gli esperimenti MMS/UA.
+3. Aprire menu **⋯** → **Controlla streaming** → **Copia rapporto streaming**.
+4. Disattivare la registrazione al termine. La disattivazione cancella gli eventi video correnti, blocca subito la ricezione nativa e rimuove gli script dai documenti futuri; gli osservatori già inseriti nel documento corrente restano inerti fino al reload.
+
+Il rapporto distingue `loadstart`, `canplay`, chiamata e Promise originale di `play()`, risoluzione/rifiuto (`NotAllowedError`, `NotSupportedError`, `AbortError`), attivazione utente, eventi `play`/`playing`/`pause`, overlay HTML rilevabile nel medesimo frame, fullscreen DOM/WebKit, stato media e comandi nativi di phplus. La Promise originale, il receiver e gli argomenti restano invariati; phplus non chiama autonomamente `play()`, `pause()` o `load()` per la diagnostica. Gli errori gestiti dal sito sono osservabili senza dipendere da `unhandledrejection`.
+
+Non vengono esportati URL, origini, cookie, token, query, sorgenti, frame, messaggi grezzi o contenuti DRM. Un iframe cross-origin resta un contesto separato e gli overlay nativi WebKit possono non essere visibili al DOM. L’assenza di un evento non prova da sola una causa.
+
+Le modifiche sperimentali precedenti (`disableRemotePlayback`, MMS e profilo User-Agent) restano soltanto azioni esplicite; non vengono attivate automaticamente dalla 1.6. Store persistente, tre portali, sessioni, Face ID, fotocamera, popup, Safari di sistema e copertura privacy restano presenti.
+
+Le sezioni seguenti conservano la cronologia delle versioni precedenti.
 
 ## Cache e cookie
 

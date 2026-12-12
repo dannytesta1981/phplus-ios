@@ -1,5 +1,8 @@
 (() => {
   'use strict';
+  const installed = Symbol.for('phplus.media-diagnostics.context');
+  if (window[installed]) return;
+  window[installed] = true;
   const emit = code => {
     try { window.webkit.messageHandlers.phplusMedia.postMessage({code}); } catch (_) {}
   };
@@ -48,6 +51,9 @@
 // Passive player diagnostics only: never read src, titles, URLs or media contents.
 (() => {
   'use strict';
+  const installed = Symbol.for('phplus.media-diagnostics.events');
+  if (window[installed]) return;
+  window[installed] = true;
   if (typeof document.querySelectorAll !== 'function') return;
   const seen = new WeakSet();
   const emit = code => { try { window.webkit.messageHandlers.phplusMedia.postMessage({code}); } catch (_) {} };
@@ -58,9 +64,10 @@
     for (const element of media) {
       if (seen.has(element)) continue;
       seen.add(element);
-      for (const [name, code] of [['play','playbackPlay'],['pause','playbackPause'],['loadedmetadata','playbackMetadata'],['emptied','playbackEmptied'],['encrypted','playbackEncrypted'],['waitingforkey','playbackWaitingForKey']]) {
+      for (const [name, code] of [['loadstart','playbackLoadStart'],['canplay','playbackCanPlay'],['play','playbackPlay'],['pause','playbackPause'],['loadedmetadata','playbackMetadata'],['emptied','playbackEmptied'],['encrypted','playbackEncrypted'],['waitingforkey','playbackWaitingForKey']]) {
         element.addEventListener(name, () => emit(code));
       }
+      element.addEventListener('webkitpresentationmodechanged', () => emit(element.webkitDisplayingFullscreen === true ? 'playbackWebkitFullscreenEnter' : 'playbackWebkitFullscreenExit'));
       element.addEventListener('playing', () => emit('playbackPlaying'));
       element.addEventListener('waiting', () => emit('playbackWaiting'));
       element.addEventListener('stalled', () => emit('playbackStalled'));
@@ -68,6 +75,7 @@
     }
   };
   attach(document);
+  document.addEventListener('fullscreenchange', () => emit(document.fullscreenElement ? 'playbackFullscreenEnter' : 'playbackFullscreenExit'));
   document.addEventListener('DOMContentLoaded', () => attach(document), {once:true});
   if (typeof MutationObserver !== 'undefined') new MutationObserver(records => {
     for (const record of records) for (const node of record.addedNodes) attach(node);
@@ -78,6 +86,9 @@
 // source, stack, key, response body or credentials. No player/network wrapping.
 (() => {
   'use strict';
+  const installed=Symbol.for('phplus.media-diagnostics.details');
+  if(window[installed])return;
+  window[installed]=true;
   const emit=code=>{try {window.webkit.messageHandlers.phplusMedia.postMessage({code});}catch(_){}};
   const seen=new WeakSet();
   const detail=element=>{
@@ -112,4 +123,62 @@
   if(typeof MutationObserver!=='undefined')new MutationObserver(records=>{
     for(const record of records)for(const node of record.addedNodes)attach(node);
   }).observe(document,{childList:true,subtree:true});
+})();
+
+
+// Opt-in play Promise diagnostics only: preserve the original receiver,
+// arguments, return value and rejection. Never start, pause or reload media.
+(() => {
+  'use strict';
+  if (typeof HTMLMediaElement !== 'function') return;
+  const marker = Symbol.for('phplus.media-diagnostics.play');
+  if (window[marker]) return;
+  const emit = code => { try { window.webkit.messageHandlers.phplusMedia.postMessage({code}); } catch (_) {} };
+  const inspectOverlay = element => {
+    try {
+      if (!element || element.localName !== 'video' || typeof document.elementFromPoint !== 'function') return;
+      const rect = element.getBoundingClientRect();
+      if (!(rect.width > 0 && rect.height > 0)) return;
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+      const covered = !!hit && hit !== element && !element.contains(hit) && !hit.contains(element);
+      emit(covered ? 'playbackOverlay' : 'playbackNoOverlay');
+    } catch (_) {}
+  };
+  const reject = error => {
+    emit('playbackPlayRejected');
+    try {
+      if (error?.name === 'NotAllowedError') emit('playbackGestureDenied');
+      else if (error?.name === 'NotSupportedError') emit('playbackPromiseUnsupported');
+      else if (error?.name === 'AbortError') emit('playbackPlayAbort');
+    } catch (_) {}
+  };
+  const prototype = HTMLMediaElement.prototype;
+  const original = prototype.play;
+  if (typeof original !== 'function') return;
+  const descriptor = Object.getOwnPropertyDescriptor(prototype, 'play');
+  const instrumented = function(...args) {
+    emit('playbackPlayCall');
+    try { emit(navigator.userActivation?.isActive === true ? 'playbackPlayGesture' : 'playbackPlayNoGesture'); } catch (_) {}
+    inspectOverlay(this);
+    let result;
+    try { result = Reflect.apply(original, this, args); }
+    catch (error) { reject(error); throw error; }
+    if (result && typeof result.then === 'function') {
+      // Observe a separate branch, including rejections handled by the site.
+      // The caller receives the exact original Promise, not a derived one.
+      result.then(() => emit('playbackPlayResolved'), reject);
+    }
+    return result;
+  };
+  try {
+    Object.defineProperty(prototype, 'play', {
+      value: instrumented,
+      writable: descriptor?.writable ?? true,
+      enumerable: descriptor?.enumerable ?? false,
+      configurable: descriptor?.configurable ?? true
+    });
+    Object.defineProperty(window, marker, {value:{original,instrumented}, configurable:true});
+  } catch (_) {
+    try { if (prototype.play === instrumented) Object.defineProperty(prototype, 'play', {...descriptor}); } catch (_) {}
+  }
 })();

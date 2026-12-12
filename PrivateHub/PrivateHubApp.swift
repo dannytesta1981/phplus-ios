@@ -43,12 +43,16 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
     @Published var storageError: String?
     private var sessions: [Int: WebState] = [:]
     private let files: ProtectedFiles
+    private let defaults: UserDefaults
+    @Published private(set) var videoDiagnosticsEnabled: Bool
     private var resume = ResumeState()
     private var writable = true
     private var authorized = false
     private var coldPortalID: Int?
     init(files: ProtectedFiles = .application, defaults: UserDefaults = .standard) {
         self.files = files
+        self.defaults = defaults
+        self.videoDiagnosticsEnabled = defaults.object(forKey: WebState.videoDiagnosticsDefaultsKey) as? Bool ?? false
         do {
             if let saved = try files.read("portals.json", as: [Portal].self) { portals = saved; defaults.removeObject(forKey: "privatehub.portals.v1") }
             else if let legacy = defaults.data(forKey: "privatehub.portals.v1"), let saved = try? JSONDecoder().decode([Portal].self, from: legacy) {
@@ -80,7 +84,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
     func activate(_ id: Int?) { resume.activePortal = id; persistResume() }
     func session(for portal: Portal) -> WebState {
         if let existing = sessions[portal.id] { return existing }
-        let state = WebState()
+        let state = WebState(videoDiagnosticsEnabled: videoDiagnosticsEnabled)
         state.entry = URL(string: portal.url)
         state.authorized = authorized
         state.coldRestoration = coldPortalID == portal.id
@@ -105,6 +109,11 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
     }
     func backgrounded() {
         for state in sessions.values { state.systemBrowser.backgrounded(); state.suspendAndCheckpoint() }
+    }
+    func setVideoDiagnostics(_ enabled: Bool) {
+        videoDiagnosticsEnabled = enabled
+        defaults.set(enabled, forKey: WebState.videoDiagnosticsDefaultsKey)
+        for state in sessions.values { state.setVideoDiagnostics(enabled) }
     }
     private func persistResume() {
         guard writable else { return }
@@ -144,7 +153,11 @@ struct RootView: View {
                 }
                 .navigationTitle("phplus")
                 .sheet(item: $editing) { portal in PortalEditor(portal: portal) { store.update($0) } }
-                .sheet(isPresented: $settings) { SecuritySettings().environmentObject(security) }
+                .sheet(isPresented: $settings) {
+                    SecuritySettings(videoDiagnosticsEnabled: store.videoDiagnosticsEnabled) { enabled in
+                        store.setVideoDiagnostics(enabled)
+                    }.environmentObject(security)
+                }
                 .navigationDestination(item: $selected) { portal in PortalBrowser(portal: portal, state: store.session(for: portal)) }
             }
             .allowsHitTesting(security.unlocked && scenePhase == .active)
@@ -184,6 +197,12 @@ struct RootView: View {
 struct SecuritySettings: View {
     @EnvironmentObject private var security: SecurityController
     @Environment(\.dismiss) private var dismiss
+    @State private var videoDiagnosticsEnabled: Bool
+    private let onVideoDiagnosticsChange: (Bool) -> Void
+    init(videoDiagnosticsEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void) {
+        _videoDiagnosticsEnabled = State(initialValue: videoDiagnosticsEnabled)
+        self.onVideoDiagnosticsChange = onVideoDiagnosticsChange
+    }
     var body: some View {
         NavigationStack {
             Form {
@@ -193,7 +212,17 @@ struct SecuritySettings: View {
                     if security.busy { ProgressView("Conferma la modifica con iOS…") }
                     if let message = security.errorMessage { Text(message).foregroundStyle(.secondary) }
                 }
+                Section("Diagnostica video") {
+                    Toggle("Registra eventi tecnici", isOn: $videoDiagnosticsEnabled)
+                    Text("Disabilitata per impostazione predefinita. Dopo averla attivata, ricarica la pagina del portale e ripeti l’apertura del video. Il rapporto locale contiene eventi player, Promise, fullscreen e interruzioni di phplus, senza URL, cookie o contenuti multimediali.")
+                        .font(.footnote)
+                    if videoDiagnosticsEnabled {
+                        Text("Apri il portale → menu ⋯ → Controlla streaming per copiare il rapporto. Disattiva la diagnostica al termine; la registrazione si ferma subito e gli script non verranno inseriti nei prossimi documenti.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
             }
+            .onChange(of: videoDiagnosticsEnabled) { _, enabled in onVideoDiagnosticsChange(enabled) }
             .navigationTitle("Impostazioni")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { dismiss() } } }
         }
@@ -236,15 +265,34 @@ struct PortalEditor: View {
 
 
 @MainActor final class WebState: ObservableObject {
+    static let videoDiagnosticsDefaultsKey = "phplus.videoDiagnostics.enabled"
     weak var view: WKWebView?
     let websiteDataStore: WKWebsiteDataStore
     let isPrivate: Bool
+    private(set) var videoDiagnosticsEnabled: Bool
     @Published var browserID = UUID()
     @Published var pageWasReset = false
-    init(websiteDataStore: WKWebsiteDataStore = .default(), isPrivate: Bool = false) {
+    init(websiteDataStore: WKWebsiteDataStore = .default(), isPrivate: Bool = false, videoDiagnosticsEnabled: Bool = false) {
         self.websiteDataStore = websiteDataStore
         self.isPrivate = isPrivate
+        self.videoDiagnosticsEnabled = videoDiagnosticsEnabled
         WebSessionRegistry.shared.register(self)
+    }
+    func setVideoDiagnostics(_ enabled: Bool) {
+        videoDiagnosticsEnabled = enabled
+        if !enabled { streamingEvents.removeAll() }
+        guard let coordinator = retainedCoordinator else { return }
+        for view in coordinator.windows {
+            let scripts = view.configuration.userContentController
+            scripts.removeAllUserScripts()
+            guard enabled else { continue }
+            scripts.addUserScript(WKUserScript(source: MediaDiagnostics.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+            // Instrument the current document too. A reload is still recommended
+            // to capture the complete initialization sequence from loadstart.
+            Task { @MainActor in
+                try? await view.evaluateJavaScript(MediaDiagnostics.script)
+            }
+        }
     }
     func resetForDataRemoval() {
         alternativeVideoProfile = false
@@ -318,6 +366,10 @@ struct PortalEditor: View {
         view.reload() // Explicit UI-confirmed GET reload, never a homepage redirect.
     }
     func inspectPlayback() {
+        guard videoDiagnosticsEnabled else {
+            playbackCompatibilityStatus = "Diagnostica video disattivata. Attivala in Impostazioni → Diagnostica video, ricarica la pagina e ripeti il test."
+            return
+        }
         guard let view = view else { return }
         Task { @MainActor [weak self] in
             self?.recordStreaming("APP MEDIA", "Controllo: app attiva=\(UIApplication.shared.applicationState == .active), sbloccata=\(self?.authorized == true), sospesa da app=\(self?.mediaSuspended == true), finestra visibile=\(view.window?.isHidden == false)")
@@ -341,17 +393,19 @@ struct PortalEditor: View {
                 let flags = names.map { key in key + "=" + ((capabilities[key] as? Bool).map { $0 ? "sì" : "no" } ?? "non osservabile") }.joined(separator: ", ")
                 self?.recordStreaming("PLAYER", "API/formati dichiarati: " + flags + ". Non verifica codec specifico, licenza DRM o accesso al video")
             }
-            let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,remoteDisabled:v.disableRemotePlayback===true,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
+            let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,time:Number.isFinite(v.currentTime)?v.currentTime:-1,muted:v.muted,inline:v.localName==='video'?v.playsInline:null,fullscreen:document.fullscreenElement!=null || v.webkitDisplayingFullscreen===true,hidden:document.visibilityState==='hidden',remoteDisabled:v.disableRemotePlayback===true,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
             guard let result = result else { self?.recordStreaming("STREAMING", "Nessun dato osservabile: video incorporato, player protetto o script non disponibile"); return }
             if result.isEmpty { self?.recordStreaming("STREAMING", "Nessun player osservabile nel documento principale; può essere in un iframe o protetto") }
             for item in result {
-                self?.recordStreaming("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), riproduzione remota disabilitata=\(item["remoteDisabled"] as? Bool ?? false), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
+                let inline = (item["inline"] as? Bool).map { $0 ? "sì" : "no" } ?? "non applicabile"
+                self?.recordStreaming("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), tempo=\(item["time"] as? Double ?? -1), muto=\(item["muted"] as? Bool ?? false), inline=\(inline), fullscreen=\(item["fullscreen"] as? Bool ?? false), documento nascosto=\(item["hidden"] as? Bool ?? false), riproduzione remota disabilitata=\(item["remoteDisabled"] as? Bool ?? false), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
             }
         }
     }
     @Published var streamingEvents: [String] = []
     private let diagnosticStart = ProcessInfo.processInfo.systemUptime
     func recordStreaming(_ category: String, _ detail: String) {
+        guard videoDiagnosticsEnabled else { return }
         let seconds = ProcessInfo.processInfo.systemUptime - diagnosticStart
         let event = String(format: "[+%.2fs]", seconds) + " [" + category + "] " + detail
         streamingEvents.append(event)
@@ -362,7 +416,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.5.0 (13) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.6 (14) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -450,7 +504,17 @@ struct PortalEditor: View {
                 // and explicit Close/lock still stop capture synchronously.
                 Task { @MainActor [weak self, weak host] in
                     guard host?.window == nil else { return }
-                    self?.retainedCoordinator?.suspendCapture(reason: "WebView scollegata dalla finestra")
+                    guard let coordinator = self?.retainedCoordinator else { return }
+                    let states = coordinator.windows.map { $0.fullscreenState.rawValue }
+                    self?.recordStreaming("WEBKIT FULLSCREEN", "Contenitore scollegato dalla finestra; stati fullscreen WebKit=\(states)")
+                    // WebKit can move the view hierarchy while opening/closing the
+                    // native player. That transition is not an app-background or
+                    // portal-close event and must not pause/close the new player.
+                    guard !coordinator.isMediaPresentationTransitioning else {
+                        self?.recordStreaming("APP MEDIA", "Nessuna sospensione: transizione/presentazione fullscreen WebKit in corso")
+                        return
+                    }
+                    coordinator.suspendCapture(reason: "WebView scollegata dalla finestra senza presentazione fullscreen")
                 }
             }
         }
@@ -461,7 +525,9 @@ struct PortalEditor: View {
         MediaPlaybackCompatibility.apply(to: configuration)
         configuration.allowsPictureInPictureMediaPlayback = false
         configuration.allowsAirPlayForMediaPlayback = false
-        configuration.userContentController.addUserScript(WKUserScript(source: MediaDiagnostics.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        if videoDiagnosticsEnabled {
+            configuration.userContentController.addUserScript(WKUserScript(source: MediaDiagnostics.script, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        }
         configuration.userContentController.add(coordinator(), name: "phplusMedia")
         let webView = WKWebView(frame: host.bounds, configuration: configuration)
         didCreate(); coordinator().attach(webView, to: host)
@@ -681,7 +747,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.4.4")
+                .navigationTitle("Diagnostica video 1.6")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -711,6 +777,9 @@ struct BrowserView: UIViewRepresentable {
         let state: WebState
         weak var host: UIView?
         var windows: [WKWebView] = []
+        var isMediaPresentationTransitioning: Bool {
+            windows.contains { $0.fullscreenState != .notInFullscreen }
+        }
         var portalItem: WKBackForwardListItem?
         private var cancelDialog: (() -> Void)?
         private weak var dialog: UIAlertController?
@@ -801,8 +870,12 @@ struct BrowserView: UIViewRepresentable {
             state.mediaSuspended = true
             cancelPendingDialog()
             for view in windows {
-                view.closeAllMediaPresentations(completionHandler: nil)
-                view.pauseAllMediaPlayback(completionHandler: nil)
+                view.closeAllMediaPresentations { [weak self] in
+                    Task { @MainActor in self?.state.recordStreaming("APP MEDIA", "WebKit ha completato closeAllMediaPresentations") }
+                }
+                view.pauseAllMediaPlayback { [weak self] in
+                    Task { @MainActor in self?.state.recordStreaming("APP MEDIA", "WebKit ha completato pauseAllMediaPlayback") }
+                }
                 view.setCameraCaptureState(.none, completionHandler: nil)
                 view.setMicrophoneCaptureState(.none, completionHandler: nil)
             }
@@ -961,12 +1034,12 @@ struct BrowserView: UIViewRepresentable {
         }
         func webViewDidClose(_ webView: WKWebView) { close(webView) }
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "phplusMedia", let body = message.body as? [String: Any], let code = body["code"] as? String, let detail = MediaDiagnostics.messages[code] else { return }
+            guard state.videoDiagnosticsEnabled, message.name == "phplusMedia", let body = message.body as? [String: Any], let code = body["code"] as? String, let detail = MediaDiagnostics.messages[code] else { return }
             let origin = message.frameInfo.securityOrigin
             let frame = message.frameInfo.isMainFrame ? "principale" : "incorporato"
             let site = origin.host.isEmpty ? "origine opaca" : origin.host
             state.record(detail.0, "\(site) [\(frame)]: \(detail.1)")
-            if ["STREAMING", "PLAYER", "PLAYER DETTAGLIO", "ERRORE JAVASCRIPT"].contains(detail.0) {
+            if ["STREAMING", "PLAYER", "PLAYER DETTAGLIO", "PLAYER INIZIALIZZAZIONE", "PLAYER PROMISE", "PLAYER OVERLAY", "PLAYER FULLSCREEN", "ERRORE JAVASCRIPT"].contains(detail.0) {
                 // Only trusted fixed descriptions, never origin/URL or event payloads.
                 state.recordStreaming(detail.0, "[\(frame)] " + detail.1)
             }

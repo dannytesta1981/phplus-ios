@@ -140,6 +140,21 @@ import AVFoundation
         XCTAssertEqual(state.initialLoadCount, 1)
         // Ordinary synthetic video, not camera/video identity verification.
     }
+    func testRealDetachWithoutFullscreenStillSuspendsMediaForPrivacy() async throws {
+        let (state, window) = try await visibleState()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        try await ready(view, path: "/dashboard")
+        XCTAssertEqual(view.fullscreenState, .notInFullscreen)
+        let host = try XCTUnwrap(state.retainedHost)
+        host.removeFromSuperview()
+        for _ in 0..<20 {
+            if state.mediaSuspended { break }
+            await Task.yield()
+        }
+        XCTAssertTrue(state.mediaSuspended, "The fullscreen exception must not disable ordinary exit privacy")
+        XCTAssertEqual(state.creationCount, 1)
+    }
     func testHTTPSRedirectsPOSTAndPopupStillWorkAfterRepeatedRecovery() async throws {
         let (state, window) = try await visibleState()
         defer { state.dispose(); window.isHidden = true }

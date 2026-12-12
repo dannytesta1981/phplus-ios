@@ -11,13 +11,13 @@ import WebKit
         }
         throw NSError(domain: "FixtureTimeout", code: 14)
     }
-    func fixture(privateMode: Bool = false) async throws -> (WebState, UIWindow) {
+    func fixture(privateMode: Bool = false, diagnostics: Bool = true) async throws -> (WebState, UIWindow) {
         for _ in 0..<200 {
             if UIApplication.shared.applicationState == .active { break }
             try await Task.sleep(nanoseconds:100_000_000)
         }
         XCTAssertEqual(UIApplication.shared.applicationState,.active)
-        let state = WebState(websiteDataStore: privateMode ? .nonPersistent() : .default(), isPrivate: privateMode)
+        let state = WebState(websiteDataStore: privateMode ? .nonPersistent() : .default(), isPrivate: privateMode, videoDiagnosticsEnabled: diagnostics)
         state.entry = URL(string: "https://localhost:8843/dashboard")!
         state.setAuthorization(true)
         let host = state.prepareHost(url:state.entry!)
@@ -409,6 +409,47 @@ import WebKit
         for secret in ["PRIVATE","SECRET","localhost","https://"] { XCTAssertFalse(state.streamingReport.contains(secret)) }
         XCTAssertFalse(state.mediaSuspended); XCTAssertTrue(state.view === view)
         // Synthetic events exercise redaction; they do not prove the real cause.
+    }
+
+    func testOptInPlayDiagnosticsCaptureHandledRejectionWithoutChangingPromise() async throws {
+        let defaults = WebState()
+        XCTAssertFalse(defaults.videoDiagnosticsEnabled, "Production instrumentation must start disabled")
+        let (state, window) = try await fixture(diagnostics: false)
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        _ = try await view.evaluateJavaScript("""
+        window.fixtureOriginalPlay=HTMLMediaElement.prototype.play;
+        window.fixturePlayError={name:'AbortError',message:'PRIVATE_DO_NOT_EXPORT'};
+        window.fixturePlayPromise=Promise.reject(window.fixturePlayError);
+        window.fixturePlayPromise.catch(()=>{});
+        HTMLMediaElement.prototype.play=function(){return window.fixturePlayPromise;};
+        window.fixtureInstrumentedPlay=HTMLMediaElement.prototype.play;
+        """)
+        state.setVideoDiagnostics(true)
+        for _ in 0..<100 {
+            if (try? await view.evaluateJavaScript("HTMLMediaElement.prototype.play!==window.fixtureInstrumentedPlay")) as? Bool == true { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertEqual(view.configuration.userContentController.userScripts.count,1)
+        let preserved = try await view.callAsyncJavaScript("""
+        const v=document.createElement('video');document.body.appendChild(v);
+        window.fixtureSamePromise=(v.play()===window.fixturePlayPromise);
+        window.fixtureHandled=await v.play().catch(error=>error.name);
+        return window.fixtureSamePromise && window.fixtureHandled==='AbortError';
+        """,arguments:[:],in:nil,contentWorld:.page) as? Bool
+        XCTAssertEqual(preserved,true)
+        for _ in 0..<100 {
+            if state.streamingReport.contains("Promise di play() rifiutata con AbortError") { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(state.streamingReport.contains("Promise di play() rifiutata con AbortError"))
+        XCTAssertFalse(state.streamingReport.contains("PRIVATE_DO_NOT_EXPORT"))
+        state.setVideoDiagnostics(false)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertTrue(state.streamingEvents.isEmpty)
+        // The current document keeps inert observers until reload; native drops
+        // their messages immediately and future documents receive no script.
     }
 
 }

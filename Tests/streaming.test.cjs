@@ -13,8 +13,11 @@ for (const name of ['src','currentSrc','initData','keySystem','textContent']) {
   Object.defineProperty(player,name,{get(){throw Error('must not inspect '+name)},configurable:true});
 }
 const start=calls.length;
-for (const name of ['play','pause','loadedmetadata','emptied','encrypted','waitingforkey']) listeners[name]({get initData(){throw Error('must not read DRM data')}});
-assert.deepEqual(calls.slice(start),['playbackPlay','playbackPause','playbackMetadata','playbackEmptied','playbackEncrypted','playbackWaitingForKey']);
+for (const name of ['loadstart','canplay','play','pause','loadedmetadata','emptied','encrypted','waitingforkey']) listeners[name]({get initData(){throw Error('must not read DRM data')}});
+assert.deepEqual(calls.slice(start),['playbackLoadStart','playbackCanPlay','playbackPlay','playbackPause','playbackMetadata','playbackEmptied','playbackEncrypted','playbackWaitingForKey']);
+player.webkitDisplayingFullscreen=true;listeners.webkitpresentationmodechanged();
+player.webkitDisplayingFullscreen=false;listeners.webkitpresentationmodechanged();
+assert.deepEqual(calls.slice(-2),['playbackWebkitFullscreenEnter','playbackWebkitFullscreenExit']);
 assert(!calls.some(x=>x.includes('http') || x.includes('PRIVATE')));
 console.log('Additional passive media events and DRM signals: no source/initData/key/content access: PASS');
 
@@ -37,3 +40,44 @@ assert.equal(detailed.at(-1).code,'playerCSPMedia');
 assert(!JSON.stringify(detailed).includes('SECRET'));assert(!JSON.stringify(detailed).includes('PRIVATE'));
 assert(detailed.every(x=>Object.keys(x).join(',')==='code'));
 console.log('Detailed player categories: bounded allowlist, opaque fallback, malicious messages redacted; no sources/DRM/network mutation: PASS');
+
+
+// play() instrumentation is opt-in in the native configuration. It must expose
+// handled rejections without replacing the site's Promise or starting playback.
+const playSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Opt-in play Promise diagnostics only:')[1].split('\n').slice(2).join('\n');
+(async()=>{
+  const playCalls=[],playListeners={};
+  let originalPromise,receiver,args,hit;
+  class Media {
+    constructor(){this.localName='video';}
+    play(...receivedArgs){receiver=this;args=receivedArgs;return originalPromise;}
+    getBoundingClientRect(){return {left:0,top:0,width:640,height:360};}
+    contains(node){return node===this;}
+  }
+  const video=new Media(),overlay={contains:()=>false};hit=overlay;
+  originalPromise=Promise.resolve('SITE_VALUE');
+  vm.runInNewContext(playSource,{
+    HTMLMediaElement:Media,navigator:{userActivation:{isActive:true}},
+    document:{elementFromPoint:()=>hit},
+    window:{webkit:{messageHandlers:{phplusMedia:{postMessage:x=>playCalls.push(x.code)}}}},
+    Reflect,Object,Symbol,Promise
+  });
+  const returned=video.play('PRIVATE_ARGUMENT');
+  assert.strictEqual(returned,originalPromise,'The exact original Promise must reach the site');
+  assert.strictEqual(receiver,video);assert.deepEqual(args,['PRIVATE_ARGUMENT']);
+  await returned;await Promise.resolve();
+  assert.deepEqual(playCalls,['playbackPlayCall','playbackPlayGesture','playbackOverlay','playbackPlayResolved']);
+
+  for(const [name,expected] of [['NotAllowedError','playbackGestureDenied'],['NotSupportedError','playbackPromiseUnsupported'],['AbortError','playbackPlayAbort']]){
+    playCalls.length=0;hit=video;
+    const reason={name,get message(){throw Error('must not read rejection message')}};
+    originalPromise=Promise.reject(reason);
+    const original=video.play();await assert.rejects(original,error=>error===reason);
+    // Simulate the site handling its own rejection: no unhandledrejection needed.
+    await original.catch(()=>{});await Promise.resolve();
+    assert(playCalls.includes('playbackPlayRejected'));assert(playCalls.includes(expected));
+    assert(playCalls.includes('playbackNoOverlay'));
+    assert(!playCalls.some(code=>String(code).includes('PRIVATE')));
+  }
+  console.log('play() diagnostics: original Promise/receiver/args preserved; handled rejections, autoplay gesture and overlay classified without sensitive data: PASS');
+})().catch(error=>{console.error(error);process.exit(1)});
