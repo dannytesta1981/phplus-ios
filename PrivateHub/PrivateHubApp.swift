@@ -643,7 +643,11 @@ struct PortalBrowser: View {
         .sheet(isPresented: $integratedHelp, onDismiss: {
             guard startIntegrated else { return }
             startIntegrated = false
-            integrated.open(portal: state.entry, authorized: security.unlocked && state.authorized && !state.isPrivate)
+            Task { @MainActor in
+                // Let SwiftUI finish removing the help sheet before UIKit presents.
+                await Task.yield()
+                integrated.open(portal: state.entry, authorized: security.unlocked && state.authorized && !state.isPrivate)
+            }
         }) { IntegratedBrowserHelp { startIntegrated = true } }
         .sheet(isPresented: $websiteData) { WebsiteDataView(entry: state.entry, current: state.view?.url) }
         .fullScreenCover(isPresented: $privateBrowser) { PrivatePortalView(portal: portal).id(privateSessionID).environmentObject(security) }

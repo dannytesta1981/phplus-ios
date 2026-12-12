@@ -171,6 +171,11 @@ import SwiftUI
         let second=try XCTUnwrap(browser.controller)
         browser.safariViewControllerDidFinish(second) // Standard Done callback.
         XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        for _ in 0..<100 {
+            if root.presentedViewController == nil && browser.presentationAnchor?.viewIfLoaded?.window != nil && UIApplication.shared.applicationState == .active {break}
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertNil(root.presentedViewController,"UIKit must finish dismissal before a fresh user opening")
         browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
         XCTAssertTrue(browser.active)
         MediaPrivacyHub.shared.suspendAll() // Background path: do not reopen/resume Safari.
