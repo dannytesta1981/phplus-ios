@@ -654,7 +654,9 @@ struct BrowserView: UIViewRepresentable {
             webView.scrollView.contentInsetAdjustmentBehavior = .never
             webView.navigationDelegate = self
             webView.uiDelegate = self
-            webView.allowsBackForwardNavigationGestures = true
+            // Keep horizontal gestures inside the page for the site. Native toolbar
+            // history controls and the NavigationStack edge gesture remain available.
+            webView.allowsBackForwardNavigationGestures = false
             host.addSubview(webView)
             NSLayoutConstraint.activate([
                 webView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
