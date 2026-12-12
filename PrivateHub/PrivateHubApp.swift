@@ -42,9 +42,11 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
     @Published private(set) var portals: [Portal] = []
     @Published var storageError: String?
     private var sessions: [Int: WebState] = [:]
+    private var cleanSessions: [Int: CleanBrowserState] = [:]
     private let files: ProtectedFiles
     private let defaults: UserDefaults
     @Published private(set) var videoDiagnosticsEnabled: Bool
+    @Published private(set) var cleanBrowserEnabled: Bool
     private var resume = ResumeState()
     private var writable = true
     private var authorized = false
@@ -53,6 +55,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         self.files = files
         self.defaults = defaults
         self.videoDiagnosticsEnabled = defaults.object(forKey: WebState.videoDiagnosticsDefaultsKey) as? Bool ?? false
+        self.cleanBrowserEnabled = defaults.object(forKey: "phplus.browser.clean.enabled") as? Bool ?? false
         do {
             if let saved = try files.read("portals.json", as: [Portal].self) { portals = saved; defaults.removeObject(forKey: "privatehub.portals.v1") }
             else if let legacy = defaults.data(forKey: "privatehub.portals.v1"), let saved = try? JSONDecoder().decode([Portal].self, from: legacy) {
@@ -74,6 +77,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
             try files.write(updated, name: "portals.json")
             if portals[index].url != portal.url {
                 sessions.removeValue(forKey: portal.id)?.dispose()
+                cleanSessions.removeValue(forKey: portal.id)?.dispose()
                 resume.pages.removeValue(forKey: portal.id)
                 resume.evidence.removeValue(forKey: portal.id)
             }
@@ -86,7 +90,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         if let existing = sessions[portal.id] { return existing }
         let state = WebState(videoDiagnosticsEnabled: videoDiagnosticsEnabled)
         state.entry = URL(string: portal.url)
-        state.authorized = authorized
+        state.authorized = authorized && !cleanBrowserEnabled
         state.coldRestoration = coldPortalID == portal.id
         if state.coldRestoration { coldPortalID = nil }
         if let entry = state.entry, let saved = resume.pages[portal.id], let url = URL(string: saved) {
@@ -103,12 +107,28 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         sessions[portal.id] = state
         return state
     }
+    func cleanSession(for portal: Portal) -> CleanBrowserState {
+        if let existing = cleanSessions[portal.id] { return existing }
+        let state = CleanBrowserState(portal: portal)
+        state.authorized = authorized && cleanBrowserEnabled
+        cleanSessions[portal.id] = state
+        return state
+    }
     func setAuthorization(_ allowed: Bool) {
         authorized = allowed
-        for state in sessions.values { state.setAuthorization(allowed) }
+        // Only the selected browser may resume media. The inactive retained page
+        // stays alive, but cannot restart invisibly after unlock/foregrounding.
+        for state in sessions.values { state.setAuthorization(allowed && !cleanBrowserEnabled) }
+        for state in cleanSessions.values { state.setAuthorization(allowed && cleanBrowserEnabled) }
     }
     func backgrounded() {
         for state in sessions.values { state.systemBrowser.backgrounded(); state.suspendAndCheckpoint() }
+        for state in cleanSessions.values { state.backgrounded() }
+    }
+    func setCleanBrowser(_ enabled: Bool) {
+        cleanBrowserEnabled = enabled
+        defaults.set(enabled, forKey: "phplus.browser.clean.enabled")
+        setAuthorization(authorized)
     }
     func setVideoDiagnostics(_ enabled: Bool) {
         videoDiagnosticsEnabled = enabled
@@ -154,11 +174,20 @@ struct RootView: View {
                 .navigationTitle("phplus")
                 .sheet(item: $editing) { portal in PortalEditor(portal: portal) { store.update($0) } }
                 .sheet(isPresented: $settings) {
-                    SecuritySettings(videoDiagnosticsEnabled: store.videoDiagnosticsEnabled) { enabled in
-                        store.setVideoDiagnostics(enabled)
-                    }.environmentObject(security)
+                    SecuritySettings(
+                        videoDiagnosticsEnabled: store.videoDiagnosticsEnabled,
+                        cleanBrowserEnabled: store.cleanBrowserEnabled,
+                        onVideoDiagnosticsChange: { store.setVideoDiagnostics($0) },
+                        onCleanBrowserChange: { store.setCleanBrowser($0) }
+                    ).environmentObject(security)
                 }
-                .navigationDestination(item: $selected) { portal in PortalBrowser(portal: portal, state: store.session(for: portal)) }
+                .navigationDestination(item: $selected) { portal in
+                    if store.cleanBrowserEnabled {
+                        CleanPortalView(portal: portal, state: store.cleanSession(for: portal)).environmentObject(security)
+                    } else {
+                        PortalBrowser(portal: portal, state: store.session(for: portal))
+                    }
+                }
             }
             .allowsHitTesting(security.unlocked && scenePhase == .active)
             .accessibilityHidden(!security.unlocked || scenePhase != .active)
@@ -198,10 +227,14 @@ struct SecuritySettings: View {
     @EnvironmentObject private var security: SecurityController
     @Environment(\.dismiss) private var dismiss
     @State private var videoDiagnosticsEnabled: Bool
+    @State private var cleanBrowserEnabled: Bool
     private let onVideoDiagnosticsChange: (Bool) -> Void
-    init(videoDiagnosticsEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void) {
+    private let onCleanBrowserChange: (Bool) -> Void
+    init(videoDiagnosticsEnabled: Bool, cleanBrowserEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void, onCleanBrowserChange: @escaping (Bool) -> Void) {
         _videoDiagnosticsEnabled = State(initialValue: videoDiagnosticsEnabled)
+        _cleanBrowserEnabled = State(initialValue: cleanBrowserEnabled)
         self.onVideoDiagnosticsChange = onVideoDiagnosticsChange
+        self.onCleanBrowserChange = onCleanBrowserChange
     }
     var body: some View {
         NavigationStack {
@@ -211,6 +244,11 @@ struct SecuritySettings: View {
                     Text("Attivo per impostazione predefinita. Lo sblocco parte automaticamente all’avvio e dopo il background. Ogni modifica richiede Face ID o il codice iPhone.").font(.footnote)
                     if security.busy { ProgressView("Conferma la modifica con iOS…") }
                     if let message = security.errorMessage { Text(message).foregroundStyle(.secondary) }
+                }
+                Section("Confronto browser") {
+                    Toggle("Usa Browser pulito", isOn: $cleanBrowserEnabled)
+                    Text("Sperimentale. All’apertura di un portale usa una WKWebView standard separata: nessuno script o User-Agent modificato, nessun controllo invasivo del player e nessuna sospensione automatica per distacco o layout mentre l’app è attiva. Cookie e dati WebKit persistenti sono condivisi con il Browser phplus. Disattiva l’opzione per tornare al percorso attuale; la scelta non cancella dati.")
+                        .font(.footnote)
                 }
                 Section("Diagnostica video") {
                     Toggle("Registra eventi tecnici", isOn: $videoDiagnosticsEnabled)
@@ -223,6 +261,7 @@ struct SecuritySettings: View {
                 }
             }
             .onChange(of: videoDiagnosticsEnabled) { _, enabled in onVideoDiagnosticsChange(enabled) }
+            .onChange(of: cleanBrowserEnabled) { _, enabled in onCleanBrowserChange(enabled) }
             .navigationTitle("Impostazioni")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { dismiss() } } }
         }
@@ -416,7 +455,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.6 (14) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.7 (15) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -635,11 +674,6 @@ struct PortalBrowser: View {
                 Button { state.view?.endEditing(true) } label: { Image(systemName: "keyboard.chevron.compact.down") }.accessibilityLabel("Nascondi tastiera")
                 Button("Chiudi") { state.retainedCoordinator?.suspendCapture(reason: "Chiusura del portale"); dismiss() }
             }.padding(10)
-            if !state.isPrivate {
-                Button("Browser di sistema (Safari)", systemImage: "safari") { integratedHelp = true }
-                    .buttonStyle(.bordered).padding(.bottom, 6)
-                if let status = integrated.status { Text(status).font(.caption).padding(.horizontal) }
-            }
             if let status = state.playbackCompatibilityStatus {
                 HStack {
                     Text(status).font(.footnote)
@@ -647,7 +681,6 @@ struct PortalBrowser: View {
                 }.padding(8)
             }
             if let message = state.error { Text(message).font(.footnote).padding().accessibilityIdentifier("webError") }
-            if let status = browser.status { Text(status).font(.footnote).padding(8) }
             ZStack {
                 if let url = URL(string: portal.url) { BrowserView(url: url, state: state).id(state.browserID) }
                 if state.recoveryVisible {
@@ -699,7 +732,6 @@ struct PortalBrowser: View {
                 Button { state.reloadPage() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Ricarica")
             }
         }
-        .ignoresSafeArea(.keyboard, edges: .bottom)
         .confirmationDialog("Ricaricare la pagina con il profilo browser \(state.alternativeVideoProfile ? "standard" : "alternativo")?", isPresented: $confirmVideoProfile, titleVisibility: .visible) {
             Button("Cambia profilo e ricarica") { Task { await state.setAlternativeVideoProfile(!state.alternativeVideoProfile) } }
             Button("Annulla", role: .cancel) {}
@@ -747,7 +779,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 1.6")
+                .navigationTitle("Diagnostica video 1.7")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -792,7 +824,6 @@ struct BrowserView: UIViewRepresentable {
         func attach(_ webView: WKWebView, to host: UIView) {
             self.host = host
             webView.translatesAutoresizingMaskIntoConstraints = false
-            webView.scrollView.contentInsetAdjustmentBehavior = .never
             webView.navigationDelegate = self
             webView.uiDelegate = self
             // Keep horizontal gestures inside the page for the site. Native toolbar
@@ -803,7 +834,7 @@ struct BrowserView: UIViewRepresentable {
                 webView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
                 webView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
                 webView.topAnchor.constraint(equalTo: host.topAnchor),
-                webView.bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor)
+                webView.bottomAnchor.constraint(equalTo: host.bottomAnchor)
             ])
             windows.append(webView)
             state.view = webView

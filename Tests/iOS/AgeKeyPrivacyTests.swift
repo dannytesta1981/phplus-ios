@@ -114,6 +114,7 @@ import SwiftUI
         root.addChild(anchor);root.view.addSubview(anchor.view);anchor.view.frame=root.view.bounds;anchor.didMove(toParent:root)
         root.view.addSubview(host);host.frame=root.view.bounds
         window.makeKeyAndVisible();host.layoutIfNeeded();anchor.view.layoutIfNeeded()
+        let initialHostSize=host.bounds.size,initialViewSize=view.frame.size,initialZoom=view.scrollView.zoomScale
         defer { browser.closeForPrivacy();state.dispose();window.isHidden=true }
         var ready=false
         for _ in 0..<300 {
@@ -163,6 +164,9 @@ import SwiftUI
             try await Task.sleep(nanoseconds:50_000_000)
         }
         XCTAssertNil(root.presentedViewController)
+        host.layoutIfNeeded()
+        XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
+        XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)
         let kept=try await view.evaluateJavaScript("sameDocument==='kept' && document.cookie.includes('system_keep=ok') && localStorage.getItem('system_keep')==='ok'") as? Bool
         XCTAssertEqual(kept,true)
         XCTAssertTrue(state.view === view);XCTAssertEqual(state.creationCount,1);XCTAssertEqual(state.initialLoadCount,1)
@@ -181,6 +185,9 @@ import SwiftUI
         MediaPrivacyHub.shared.suspendAll() // Background path: do not reopen/resume Safari.
         XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
         browser.resumeMediaIfAllowed();XCTAssertFalse(browser.active)
+        host.layoutIfNeeded()
+        XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
+        XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)
         XCTAssertTrue(state.view === view)
         // Simulator + synthetic HTTPS MP4 only. No service/DRM/physical iPhone proof.
     }

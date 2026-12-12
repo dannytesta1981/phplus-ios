@@ -1,3 +1,31 @@
+# phplus 1.7 (15) — Browser pulito di confronto e stabilità layout
+
+La 1.6 non ha risolto il problema video reale: la correzione fullscreen resta valida, ma non era sufficiente. La 1.7 non dichiara una nuova risoluzione speculativa. Introduce un confronto separato e misurabile fra WKWebView standard e Browser phplus.
+
+## Browser pulito
+
+Attivare **Impostazioni → Confronto browser → Usa Browser pulito**, poi aprire normalmente uno dei tre portali. Per tornare al percorso phplus disattivare la stessa opzione. La scelta non elimina dati e non richiede disinstallazione.
+
+Il Browser pulito usa `WKWebsiteDataStore.default()` condiviso, `allowsInlineMediaPlayback = true` e i normali default WebKit per le altre policy multimediali. Non installa user script, non modifica User-Agent, `HTMLMediaElement`, PiP o AirPlay, non interviene sul player e non sospende i media per distacchi della gerarchia mentre l’app è attiva. Background, blocco Face ID/codice, chiusura e pulizia dati restano protetti. Popup, fullscreen e prompt camera/microfono sono supportati senza grant automatici.
+
+Procedura di confronto:
+
+1. Nel Browser phplus lasciare gli esperimenti MMS/UA disattivati e ripetere il problema; se serve un dettaglio Promise usare la diagnostica opzionale 1.6.
+2. Tornare all’elenco, attivare Browser pulito e aprire lo stesso portale con la stessa sessione persistente.
+3. Ripetere lo stesso gesto sullo stesso video senza ricreare dati o cambiare User-Agent.
+4. Se il video funziona soltanto nel Browser pulito, segnalarlo: la differenza fra configurazioni delimita la causa. Se fallisce in entrambi, non viene inventata una causa WKWebView; servono gli eventi del player reale o una fixture equivalente.
+5. Disattivare Browser pulito per tornare al percorso precedente. Il passaggio non trasferisce cookie da/verso Safari di sistema.
+
+## Layout
+
+Sono stati rimossi dal corpo del Browser phplus il pulsante Safari centrale e i relativi testi di stato ridondanti; le funzioni restano nel menu. La WebView usa vincoli standard agli edge del contenitore, senza override `contentInsetAdjustmentBehavior = .never`, vincolo diretto a `keyboardLayoutGuide` o zoom forzato.
+
+I test misurano frame, bounds, trasformazioni e zoom prima/dopo Safari modale e verificano il ridimensionamento del Browser pulito. Non essendo disponibile una schermata del difetto, la 1.7 non afferma di aver individuato una trasformazione di scala inesistente nel codice.
+
+La pipeline verifica inoltre che l’IPA sia ARM64, iOS 17+, build 15 e soltanto iPhone (`UIDeviceFamily = 1`), oltre ai precedenti controlli. L’audit pre-intervento è in `PHPLUS-1.7-AUDIT.md`; esiti e limiti sono nel rapporto finale.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
 # phplus 1.6 (14) — Inizializzazione player iOS e diagnostica mirata
 
 Aggiornamento dell’app esistente: bundle `com.phplus.app`, iPhone ARM64, iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle e identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.

@@ -7,6 +7,8 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		0C17A0010000000000000001 /* CleanBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C17A0020000000000000001 /* CleanBrowser.swift */; };
+		0C17A0010000000000000002 /* CleanBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C17A0020000000000000002 /* CleanBrowserTests.swift */; };
 		96833C4E68089F010CCBC66C /* BrowserNavigationGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77338522DAD30EE8C199962 /* BrowserNavigationGestures.swift */; };
 		08E61255E4961ECA423C3F1B /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87015AF8829D0C729A056706 /* LifecycleTests.swift */; };
 		15F405F6F4B0A6DA1D837274 /* MediaPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8939D2128E66DB4752799E47 /* MediaPrivacy.swift */; };
@@ -37,6 +39,8 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		0C17A0020000000000000001 /* CleanBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanBrowser.swift; sourceTree = "<group>"; };
+		0C17A0020000000000000002 /* CleanBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanBrowserTests.swift; sourceTree = "<group>"; };
 		A77338522DAD30EE8C199962 /* BrowserNavigationGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNavigationGestures.swift; sourceTree = "<group>"; };
 		38AF2FA833530D7DCF9C2ACE /* WebsiteData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteData.swift; sourceTree = "<group>"; };
 		455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNavigationPolicy.swift; sourceTree = "<group>"; };
@@ -72,6 +76,7 @@
 			isa = PBXGroup;
 			children = (
 				C6B89D93C8CDC170962344FC /* AgeKeyPrivacyTests.swift */,
+				0C17A0020000000000000002 /* CleanBrowserTests.swift */,
 				FC3FBA7CFEEA73D8E26F403F /* DataMaintenanceTests.swift */,
 				8BA81790A17685CF8B345554 /* FaceScanRegressionTests.swift */,
 				87015AF8829D0C729A056706 /* LifecycleTests.swift */,
@@ -87,6 +92,7 @@
 				A7482F2063AD766C4E255710 /* BackgroundCheckpoint.swift */,
 				A77338522DAD30EE8C199962 /* BrowserNavigationGestures.swift */,
 				DFFC67AAE569E74552FC5191 /* CapturePolicy.swift */,
+				0C17A0020000000000000001 /* CleanBrowser.swift */,
 				C5F84B2A72A1F9EAB8DE5A31 /* media-diagnostics.js */,
 				D84A8C4F24A2FE3EAA735E33 /* MediaDiagnostics.swift */,
 				8939D2128E66DB4752799E47 /* MediaPrivacy.swift */,
@@ -203,6 +209,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				6335867D27E1B185D54A23F8 /* AgeKeyPrivacyTests.swift in Sources */,
+				0C17A0010000000000000002 /* CleanBrowserTests.swift in Sources */,
 				B6D160B42064C55C385F698E /* DataMaintenanceTests.swift in Sources */,
 				6B1AD9180A1F3E6728278F96 /* FaceScanRegressionTests.swift in Sources */,
 				08E61255E4961ECA423C3F1B /* LifecycleTests.swift in Sources */,
@@ -216,6 +223,7 @@
 				AF18E4E0E7FEECA0917FCBD0 /* BackgroundCheckpoint.swift in Sources */,
 				96833C4E68089F010CCBC66C /* BrowserNavigationGestures.swift in Sources */,
 				B6980BBF34A76B9F8F148809 /* CapturePolicy.swift in Sources */,
+				0C17A0010000000000000001 /* CleanBrowser.swift in Sources */,
 				39EDD25F567BBA29152D531E /* MediaDiagnostics.swift in Sources */,
 				15F405F6F4B0A6DA1D837274 /* MediaPrivacy.swift in Sources */,
 				524CF0537B549E50ECD1F689 /* PrivateHubApp.swift in Sources */,
@@ -249,7 +257,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/phplus.app/phplus";
 			};
 			name = Release;
@@ -266,7 +274,7 @@
 				);
 				PRODUCT_NAME = phplus;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
 		};
@@ -308,7 +316,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -330,7 +338,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.app;
@@ -381,7 +389,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 15;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -409,7 +417,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.6;
+				MARKETING_VERSION = 1.7;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -434,7 +442,7 @@
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.tests;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/phplus.app/phplus";
 			};
 			name = Debug;
@@ -451,7 +459,7 @@
 				);
 				PRODUCT_NAME = phplus;
 				SDKROOT = iphoneos;
-				TARGETED_DEVICE_FAMILY = "1,2";
+				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
 		};

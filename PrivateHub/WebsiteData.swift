@@ -4,7 +4,9 @@ import WebKit
 @MainActor final class WebSessionRegistry {
     static let shared = WebSessionRegistry()
     private let sessions = NSHashTable<WebState>.weakObjects()
+    private let cleanSessions = NSHashTable<CleanBrowserState>.weakObjects()
     func register(_ state: WebState) { sessions.add(state) }
+    func register(_ state: CleanBrowserState) { cleanSessions.add(state) }
     func prepareRemoval(resetPages: Bool) {
         for state in sessions.allObjects where state.websiteDataStore.isPersistent {
             if resetPages { state.resetForDataRemoval() }
@@ -12,6 +14,9 @@ import WebKit
                 state.retainedCoordinator?.suspendCapture()
                 state.retainedCoordinator?.windows.forEach { $0.stopLoading() }
             }
+        }
+        for state in cleanSessions.allObjects where state.websiteDataStore.isPersistent {
+            state.prepareForDataRemoval(resetPage: resetPages)
         }
     }
 }
