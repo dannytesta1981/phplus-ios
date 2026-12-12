@@ -190,6 +190,18 @@ import WebKit
         state.onCheckpoint = { _, evidence in if evidence?.localKeys != nil && !done { done = true; observed.fulfill() } }
         state.checkpoint()
         await fulfillment(of: [observed], timeout: 15)
+        // Exercise a real foreground -> background transition before termination.
+        // WebKit exposes no public synchronous localStorage-to-disk flush API.
+        let backgrounded = expectation(description: "Fixture host entered background")
+        let observer = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in backgrounded.fulfill() }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let task = UIApplication.shared.beginBackgroundTask(withName: "Persistence lifecycle fixture")
+        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        try ProtectedFiles.application.write("ready", name: "test-background-ready.json")
+        await fulfillment(of: [backgrounded], timeout: 30)
+        // Allow the background notification and WebKit IPC queues to settle;
+        // this is not a guarantee of persistence after an arbitrary immediate kill.
+        try await Task.sleep(nanoseconds: 1_000_000_000)
     }
     func testReadWebStorageAfterRelaunch() async throws {
         XCTAssertEqual(try ProtectedFiles.application.read("test-first-process.json", as: String.self), "fixture-written", "Atomic test marker must survive the first test-host process")

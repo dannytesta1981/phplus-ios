@@ -53,10 +53,21 @@ jobs:
               sleep 1
             done
           ) &
+          # Background the writer only after its atomic readiness marker. Keep
+          # the second-process storage assertions unchanged.
+          (
+            for ATTEMPT in $(seq 1 600); do
+              if test -f "$CONTAINER/Library/Application Support/phplus/test-background-ready.json"; then
+                xcrun simctl launch "$DEVICE" com.apple.Preferences > background-transition.log 2>&1
+                break
+              fi
+              sleep 1
+            done
+          ) &
           xcodebuild -project phplus.xcodeproj -scheme phplus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath test-build -resultBundlePath lifecycle.xcresult -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 IPHONEOS_DEPLOYMENT_TARGET=18.4 CODE_SIGNING_ALLOWED=NO -skip-testing:phplusTests/LifecycleTests/testReadWebStorageAfterRelaunch test-without-building | tee tests-write.log
           xcrun simctl terminate "$DEVICE" com.phplus.app || true
           xcodebuild -project phplus.xcodeproj -scheme phplus -configuration Debug -destination "platform=iOS Simulator,id=$DEVICE" -derivedDataPath test-build -resultBundlePath persistence.xcresult -parallel-testing-enabled NO -maximum-concurrent-test-simulator-destinations 1 IPHONEOS_DEPLOYMENT_TARGET=18.4 CODE_SIGNING_ALLOWED=NO -only-testing:phplusTests/LifecycleTests/testReadWebStorageAfterRelaunch test | tee tests-read.log
-          printf 'Simulator: iPhone 16 Pro, runtime in simulator-runtime.txt. Two separate XCTest host processes. Simulator-only minimum deployment target 18.4 for WebKit bug 293831; device IPA remains iOS 17+. Physical Face ID/camera and provider identity acceptance: NOT TESTED.\n' > dist/test-scope.txt
+          printf 'Simulator: iPhone 16 Pro, runtime in simulator-runtime.txt. Two separate XCTest host processes; writer receives a real background transition before termination. Simulator-only minimum deployment target 18.4 for WebKit bug 293831; device IPA remains iOS 17+. Physical Face ID/camera and provider identity acceptance: NOT TESTED.\n' > dist/test-scope.txt
       - name: Build iPhone ARM64
         run: |
           set -o pipefail
