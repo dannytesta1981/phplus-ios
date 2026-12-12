@@ -134,11 +134,18 @@ struct PrivatePortalView: View {
                 }.padding()
             }
         }
-            .onAppear { state.setAuthorization(security.unlocked) }
+            .onAppear {
+                if phase == .active { security.becameActive() }
+                state.setAuthorization(security.unlocked)
+            }
             .onChange(of: security.unlocked) { _, value in state.setAuthorization(value) }
             .onChange(of: phase) { _, value in
-                if value == .background { state.suspendAndCheckpoint() }
-                else if value == .active { state.setAuthorization(security.unlocked) }
+                if value == .background {
+                    security.backgrounded(); state.setAuthorization(security.unlocked)
+                    state.suspendAndCheckpoint()
+                } else if value == .active {
+                    security.becameActive(); state.setAuthorization(security.unlocked)
+                }
             }
             .onDisappear { state.dispose() }
     }
