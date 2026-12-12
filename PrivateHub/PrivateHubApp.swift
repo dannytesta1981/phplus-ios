@@ -247,6 +247,7 @@ struct PortalEditor: View {
         WebSessionRegistry.shared.register(self)
     }
     func resetForDataRemoval() {
+        alternativeVideoProfile = false
         retainedCoordinator?.cleanup()
         retainedCoordinator = nil; retainedHost = nil; view = nil
         restoredURL = nil
@@ -285,6 +286,36 @@ struct PortalEditor: View {
             recordStreaming("PLAYER", "Recupero esplicito non applicato: script non disponibile")
         }
     }
+    @Published private(set) var alternativeVideoProfile = false
+    private var videoProfileBusy = false
+    func setAlternativeVideoProfile(_ enabled: Bool) async {
+        guard !videoProfileBusy, authorized, !recoveryVisible, !hasPopup,
+              UIApplication.shared.applicationState == .active,
+              let view = view, !view.isLoading, view.url?.scheme?.lowercased() == "https", view.window?.isHidden == false,
+              navigationMethods[ObjectIdentifier(view)] == "GET" else {
+            error = "Profilo non cambiato: usa la pagina principale del portale, attiva e sbloccata, dopo una navigazione GET."; return
+        }
+        videoProfileBusy = true; defer { videoProfileBusy = false }
+        let previousURL = view.url
+        if enabled {
+            guard !alternativeVideoProfile,
+                  let original = try? await view.evaluateJavaScript("navigator.userAgent") as? String,
+                  let agent = VideoBrowserProfile.alternative(defaultAgent: original, systemVersion: UIDevice.current.systemVersion) else {
+                error = "Profilo alternativo non disponibile per questa configurazione. Nessuna modifica applicata."; return
+            }
+            guard authorized, !recoveryVisible, !hasPopup, self.view === view,
+                  view.url == previousURL, !view.isLoading, view.window?.isHidden == false,
+                  UIApplication.shared.applicationState == .active,
+                  navigationMethods[ObjectIdentifier(view)] == "GET" else { return }
+            view.customUserAgent = agent
+        } else { view.customUserAgent = nil }
+        alternativeVideoProfile = enabled
+        recordStreaming("PROFILO BROWSER", enabled
+            ? "Alternativo attivato esplicitamente; stessa WebView e dati. Non aggiunge API, codec, DRM o supporto AgeKey"
+            : "Standard ripristinato esplicitamente; stessa WebView e dati")
+        retainedCoordinator?.cancelPendingDialog()
+        view.reload() // Explicit UI-confirmed GET reload, never a homepage redirect.
+    }
     func inspectPlayback() {
         guard let view = view else { return }
         Task { @MainActor [weak self] in
@@ -294,6 +325,14 @@ struct PortalEditor: View {
             let restored = max(0,min(compatibility?["restored"] as? Int ?? 0,10000))
             let limited = max(0,min(compatibility?["limited"] as? Int ?? 0,10000))
             self?.recordStreaming("PLAYER", "Compatibilità nel documento corrente=\(active); impostazioni ripristinate=\(restored); video con limite conflitti raggiunto=\(limited). Se il documento cambia occorre riattivarla")
+            self?.recordStreaming("PROFILO BROWSER", self?.alternativeVideoProfile == true ? "Alternativo attivo per il portale in questo processo" : "Standard attivo")
+            let resources = try? await view.callAsyncJavaScript("const entries=performance.getEntriesByType('resource').slice(-200); return {observable:entries.some(e=>typeof e.responseStatus==='number' && e.responseStatus>0),unauthorized:entries.filter(e=>e.responseStatus===401 || e.responseStatus===403).length,missing:entries.filter(e=>e.responseStatus===404).length,server:entries.filter(e=>e.responseStatus>=500 && e.responseStatus<=599).length};", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+            if let resources = resources {
+                let a = max(0,min(resources["unauthorized"] as? Int ?? 0,200))
+                let m = max(0,min(resources["missing"] as? Int ?? 0,200))
+                let b = max(0,min(resources["server"] as? Int ?? 0,200))
+                self?.recordStreaming("RISORSE PAGINA", "Stati HTTP osservabili=\((resources["observable"] as? Bool) == true); 401/403=\(a); 404=\(m); 5xx=\(b). Risorse generiche, non necessariamente il video; cross-origin e rete nativa possono non essere osservabili")
+            }
             let capabilities = try? await view.callAsyncJavaScript("return {mediaSource:typeof MediaSource!=='undefined',managedMediaSource:typeof ManagedMediaSource!=='undefined',eme:typeof navigator.requestMediaKeySystemAccess==='function',legacyKeys:typeof WebKitMediaKeys!=='undefined',hls:!!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),mp4:!!document.createElement('video').canPlayType('video/mp4')};", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
             if let capabilities = capabilities {
                 let names = ["mediaSource", "managedMediaSource", "eme", "legacyKeys", "hls", "mp4"]
@@ -322,7 +361,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.4.4 (11) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.4.5 (12) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -512,6 +551,7 @@ struct PortalBrowser: View {
     @State private var websiteData = false
     @State private var privateBrowser = false
     @State private var privateSessionID = UUID()
+    @State private var confirmVideoProfile = false
     var body: some View {
         VStack(spacing: 0) {
             if state.isPrivate { Text("Privata in phplus — i dati durano fino alla chiusura").font(.caption).padding(5) }
@@ -546,8 +586,8 @@ struct PortalBrowser: View {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
-        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false } }
+        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false } }
         .background(BrowserNavigationGestureScope().frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true))
         .navigationTitle(state.isPrivate ? "Privata · " + portal.title : portal.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -563,6 +603,7 @@ struct PortalBrowser: View {
                     Button("Compatibilità video iPhone (questa pagina)", systemImage: "play.circle") {
                         Task { await state.enableLocalVideoCompatibility() }
                     }
+                    Button(state.alternativeVideoProfile ? "Ripristina profilo browser standard" : "Prova profilo browser alternativo", systemImage: "globe") { confirmVideoProfile = true }.disabled(state.hasPopup)
                     Button("Controlla streaming", systemImage: "play.rectangle") { state.inspectPlayback(); diagnostics = true }
                     Button("Diagnostica", systemImage: "stethoscope") { state.captureStatus(); state.inspectPasskeyAvailability(); diagnostics = true }
                     Button("Browser esterno / Safari privato", systemImage: "safari") { ageKey = true }
@@ -578,6 +619,12 @@ struct PortalBrowser: View {
             }
         }
         .ignoresSafeArea(.keyboard, edges: .bottom)
+        .confirmationDialog("Ricaricare la pagina con il profilo browser \(state.alternativeVideoProfile ? "standard" : "alternativo")?", isPresented: $confirmVideoProfile, titleVisibility: .visible) {
+            Button("Cambia profilo e ricarica") { Task { await state.setAlternativeVideoProfile(!state.alternativeVideoProfile) } }
+            Button("Annulla", role: .cancel) {}
+        } message: {
+            Text("Prova sperimentale per i siti che scelgono il player in base al browser dichiarato. phplus resta una WKWebView: non aggiunge codec, DRM o supporto AgeKey. Conserva cookie e sessioni, ma ricarica la pagina e può interrompere un’operazione. Non attivarla durante pagamenti o verifiche. Si può ripristinare il profilo standard dal menu; non viene salvata dopo la chiusura del processo.")
+        }
         .sheet(isPresented: $websiteData) { WebsiteDataView(entry: state.entry, current: state.view?.url) }
         .fullScreenCover(isPresented: $privateBrowser) { PrivatePortalView(portal: portal).id(privateSessionID).environmentObject(security) }
         .sheet(isPresented: $ageKey, onDismiss: {
@@ -895,7 +942,7 @@ struct BrowserView: UIViewRepresentable {
             let frame = message.frameInfo.isMainFrame ? "principale" : "incorporato"
             let site = origin.host.isEmpty ? "origine opaca" : origin.host
             state.record(detail.0, "\(site) [\(frame)]: \(detail.1)")
-            if ["STREAMING", "PLAYER", "ERRORE JAVASCRIPT"].contains(detail.0) {
+            if ["STREAMING", "PLAYER", "PLAYER DETTAGLIO", "ERRORE JAVASCRIPT"].contains(detail.0) {
                 // Only trusted fixed descriptions, never origin/URL or event payloads.
                 state.recordStreaming(detail.0, "[\(frame)] " + detail.1)
             }

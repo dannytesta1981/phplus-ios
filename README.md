@@ -63,3 +63,16 @@ La 1.4.3 disabilitava il gesto di cronologia WKWebView ma lasciava attivo il ric
 Fonte primaria: https://developer.apple.com/documentation/uikit/uinavigationcontroller/interactivecontentpopgesturerecognizer/ . La presenza di questo livello non gestito nella 1.4.3 è verificata nel codice; senza il sito reale non è una dimostrazione di quale riconoscitore abbia intercettato ogni gesto segnalato.
 
 Il codice MMS e gli osservatori video della 1.4.3 restano invariati. Il rapporto iPhone 1.4.3 ricevuto indica ultimo comando non registrato e recupero assente nel documento corrente; non è una prova di riproduzione dopo applicazione del recupero, né un motivo per modificare ulteriormente codec/DRM o cookie. Nessuna risoluzione dello streaming reale viene dichiarata.
+
+
+## 1.4.5 (12): prova browser alternativa e dettaglio streaming
+
+Il rapporto reale 1.4.4 conferma errore 4 con recupero attivo e disableRemotePlayback=true: quel recupero non basta per il servizio. La causa esatta non è identificata.
+
+Il menu “Prova profilo browser alternativo” propone un esperimento facoltativo: con conferma ricarica la sola pagina GET HTTPS corrente sulla medesima WebView, con identificatori Version/Safari derivati da UA iPhone strettamente validato e versione iOS in esecuzione. Resta WKWebView: non aggiunge codec, API, DRM, passkey o supporto AgeKey. Il servizio può scegliere un player diverso, ma non è dimostrato che sia la causa reale. Nessuna modifica automatica: profilo standard predefinito, ripristinabile dal menu, non salvato fra processi, non applicato ai popup. Non usarlo durante pagamenti o verifiche: la conferma ricarica la pagina e può interrompere un’operazione. Cookie e dati web non vengono rimossi o trasferiti.
+
+La diagnostica osserva passivamente MediaError.message ma invia al codice nativo solo categorie fisse riconosciute; nessun messaggio grezzo, URL, stack, token, corpo risposta o chiave DRM. Testo sconosciuto o troppo lungo è omesso. Distingue alcune categorie JS e violazioni CSP; un controllo esplicito riporta conteggi HTTP 401/403, 404 e 5xx delle ultime 200 risorse osservabili, senza leggere nomi/indirizzi. Non dimostrano che quelle risorse siano il video; richieste cross-origin o native possono non essere visibili e valori assenti non escludono errori. I segnali del sito possono essere alterati dal sito stesso.
+
+Test aggiunti: server HTTPS sintetico che seleziona un MP4 in base al profilo, riproduzione reale sul simulatore, ritorno standard e conservazione cookie/localStorage/stessa WebView; diniego del cambio su lock e POST; redazione messaggi con URL/token ostili, CSP e categorie errore. Non sono test del servizio reale, DRM o iPhone fisico. Conservata la correzione dei gesti 1.4.4, confermata funzionante dall’utente su iPhone.
+
+Fonti API: https://developer.apple.com/documentation/webkit/wkwebview/customuseragent ; https://bugs.webkit.org/show_bug.cgi?id=228008 ; https://github.com/WebKit/WebKit/blob/main/Source/WebCore/html/HTMLMediaElement.cpp . Il ramo WebKit main non prova la specifica revisione installata su iOS.

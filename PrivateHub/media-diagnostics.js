@@ -16,9 +16,12 @@
   };
   reportContext();
   document.addEventListener('DOMContentLoaded', reportContext, {once: true});
-  window.addEventListener('error', () => emit('jsError'));
+  const errorCategory = error => {
+    try { if (['TypeError','ReferenceError','SyntaxError','RangeError'].includes(error?.name)) emit('js'+error.name); } catch (_) {}
+  };
+  window.addEventListener('error', event => { emit('jsError'); errorCategory(event.error); });
   window.addEventListener('unhandledrejection', event => {
-    emit('promiseError');
+    emit('promiseError'); errorCategory(event.reason);
     // Fixed categories only; never read the message, stack, URL or media data.
     try {
       if (event.reason && event.reason.name === 'NotAllowedError') emit('playbackGestureDenied');
@@ -69,4 +72,44 @@
   if (typeof MutationObserver !== 'undefined') new MutationObserver(records => {
     for (const record of records) for (const node of record.addedNodes) attach(node);
   }).observe(document, {childList:true,subtree:true});
+})();
+
+// Fixed allowlist classification only. Native receives no raw message, URL,
+// source, stack, key, response body or credentials. No player/network wrapping.
+(() => {
+  'use strict';
+  const emit=code=>{try {window.webkit.messageHandlers.phplusMedia.postMessage({code});}catch(_){}};
+  const seen=new WeakSet();
+  const detail=element=>{
+    try {
+      const message=element.error?.message;
+      if(typeof message!=='string' || !message) {emit('mediaDetailEmpty');return;}
+      if(message.length>4096) {emit('mediaDetailOmitted');return;}
+      if(message==='Unsupported source type') {emit('mediaUnsupportedType');return;}
+      const av=message.match(/\bAVFoundationErrorDomain(?:\s+Code=|\s*:\s*)(-118(?:50|48|35|33|31|29|28|21))\b/);
+      if(av) {emit('mediaAV'+av[1].slice(1));return;}
+      const net=message.match(/\bNSURLErrorDomain(?:\s+Code=|\s*:\s*)(-1009|-1001|-1200)\b/);
+      if(net) {emit('mediaURL'+net[1].slice(1));return;}
+      emit('mediaDetailOmitted');
+    } catch(_) {emit('mediaDetailOmitted');}
+  };
+  const attach=node=>{
+    if(!node || typeof node.querySelectorAll!=='function')return;
+    const items=Array.from(node.querySelectorAll('video,audio'));
+    if(node.matches?.('video,audio'))items.push(node);
+    for(const element of items) {
+      if(seen.has(element))continue;seen.add(element);
+      element.addEventListener('error',()=>detail(element));
+    }
+  };
+  if(typeof document.querySelectorAll!=='function')return;
+  attach(document);
+  document.addEventListener('DOMContentLoaded',()=>attach(document),{once:true});
+  document.addEventListener('securitypolicyviolation',event=>{
+    if(event.effectiveDirective==='media-src')emit('playerCSPMedia');
+    if(event.effectiveDirective==='connect-src')emit('playerCSPConnect');
+  });
+  if(typeof MutationObserver!=='undefined')new MutationObserver(records=>{
+    for(const record of records)for(const node of record.addedNodes)attach(node);
+  }).observe(document,{childList:true,subtree:true});
 })();

@@ -24,7 +24,15 @@ class Fixture(BaseHTTPRequestHandler):
             return self.redirect('https://127.0.0.1:8843/verify-hop')
         if self.path == '/verify-hop':
             return self.redirect('https://localhost:8843/scan-complete')
-        if self.path == '/preview.mp4':
+        if self.path == '/profile-video.mp4' and not ('Version/' in self.headers.get('User-Agent','') and 'Safari/' in self.headers.get('User-Agent','')):
+            body=b'Unsupported synthetic fixture for the standard profile'
+            self.send_response(200)
+            self.send_header('Content-Type','application/octet-stream')
+            self.send_header('Content-Length',str(len(body)))
+            self.send_header('Cache-Control','no-store')
+            self.end_headers();self.wfile.write(body)
+            return
+        if self.path in ['/preview.mp4','/profile-video.mp4']:
             body=Path('Tests/preview.mp4').read_bytes()
             total=len(body)
             match=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
@@ -47,6 +55,8 @@ class Fixture(BaseHTTPRequestHandler):
                 extra='''<script>window.webkit.messageHandlers.fixtureCapture.postMessage('context')</script><iframe allow="camera; microphone" src="https://127.0.0.1:8843/capture-frame"></iframe>'''
             elif self.path == '/capture-frame':
                 extra='''<script>window.webkit.messageHandlers.fixtureCapture.postMessage('context')</script>'''
+            elif self.path == '/profile-player':
+                extra='<video id="profileVideo" muted playsinline preload="auto" src="/profile-video.mp4"></video>'
             elif self.path == '/preview':
                 extra='''<video id="preview" muted playsinline loop preload="auto" src="/preview.mp4"></video>'''
             body=('''<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p id="fixtureReady">Synthetic phplus test fixture</p>'''+extra+'''<div style="height:5000px">Scroll test</div></body></html>''').encode()

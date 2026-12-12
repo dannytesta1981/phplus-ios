@@ -10,6 +10,22 @@ enum MediaPlaybackCompatibility {
     }
 }
 
+// Optional experiment using public customUserAgent; never pretends to add
+// Safari capabilities, passkeys, DRM rights or verification acceptance.
+enum VideoBrowserProfile {
+    static func alternative(defaultAgent: String, systemVersion: String) -> String? {
+        let pattern = #"^(Mozilla/5\.0 \(iPhone; CPU iPhone OS [0-9_]{1,16} like Mac OS X\) AppleWebKit/([0-9.]{1,16}) \(KHTML, like Gecko\)) Mobile/([A-Za-z0-9]{1,16})$"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let match = regex.firstMatch(in: defaultAgent, range: NSRange(defaultAgent.startIndex..., in: defaultAgent)),
+              let base = Range(match.range(at: 1), in: defaultAgent),
+              let webkit = Range(match.range(at: 2), in: defaultAgent),
+              let mobile = Range(match.range(at: 3), in: defaultAgent),
+              systemVersion.range(of: #"^[0-9]{1,2}(\.[0-9]{1,2}){0,2}$"#, options: .regularExpression) != nil else { return nil }
+        let version = systemVersion.split(separator: ".").prefix(2).joined(separator: ".")
+        return "\(defaultAgent[base]) Version/\(version) Mobile/\(defaultAgent[mobile]) Safari/\(defaultAgent[webkit])"
+    }
+}
+
 // Explicit, document-scoped recovery. No constructor aliases, network hooks,
 // source changes, media key access or play/load calls. Camera streams are skipped.
 enum LocalVideoCompatibility {
@@ -70,6 +86,26 @@ enum MediaDiagnostics {
     // Only these fixed codes enter the local log. Never accept site-supplied text,
     // constraints, device IDs, URLs, error messages or captured media.
     static let messages: [String: (String, String)] = [
+        "mediaDetailEmpty": ("PLAYER DETTAGLIO", "WebKit non fornisce un messaggio tecnico aggiuntivo"),
+        "mediaDetailOmitted": ("PLAYER DETTAGLIO", "Messaggio tecnico presente ma non riconosciuto: testo omesso per privacy"),
+        "mediaUnsupportedType": ("PLAYER DETTAGLIO", "WebKit segnala Unsupported source type; non identifica da solo il formato o il server"),
+        "mediaAV11850": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11850: configurazione risposta server da verificare"),
+        "mediaAV11848": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11848: risorsa non compatibile"),
+        "mediaAV11835": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11835: autorizzazione contenuto da verificare"),
+        "mediaAV11833": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11833: decoder non trovato"),
+        "mediaAV11831": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11831: contenuto protetto"),
+        "mediaAV11829": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11829: parsing fallito"),
+        "mediaAV11828": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11828: formato non riconosciuto"),
+        "mediaAV11821": ("PLAYER DETTAGLIO", "Codice riconosciuto AVFoundation -11821: decodifica fallita"),
+        "mediaURL1009": ("PLAYER DETTAGLIO", "Codice riconosciuto NSURLError -1009: connessione non disponibile"),
+        "mediaURL1001": ("PLAYER DETTAGLIO", "Codice riconosciuto NSURLError -1001: timeout"),
+        "mediaURL1200": ("PLAYER DETTAGLIO", "Codice riconosciuto NSURLError -1200: connessione sicura fallita"),
+        "playerCSPMedia": ("PLAYER DETTAGLIO", "Violazione CSP media-src osservata nel documento; nessuna policy modificata"),
+        "playerCSPConnect": ("PLAYER DETTAGLIO", "Violazione CSP connect-src osservata nel documento; può riguardare altre risorse"),
+        "jsTypeError": ("ERRORE JAVASCRIPT", "Categoria TypeError, messaggio e contenuto omessi"),
+        "jsReferenceError": ("ERRORE JAVASCRIPT", "Categoria ReferenceError, messaggio e contenuto omessi"),
+        "jsSyntaxError": ("ERRORE JAVASCRIPT", "Categoria SyntaxError, messaggio e contenuto omessi"),
+        "jsRangeError": ("ERRORE JAVASCRIPT", "Categoria RangeError, messaggio e contenuto omessi"),
         "playbackPlaying": ("STREAMING", "Riproduzione avviata"),
         "playbackWaiting": ("STREAMING", "Player in attesa di dati: non dimostra un problema cookie"),
         "playbackStalled": ("STREAMING", "Trasferimento media in stallo: controlla rete, sito e sessione"),

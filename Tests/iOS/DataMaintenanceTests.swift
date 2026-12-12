@@ -325,4 +325,78 @@ import WebKit
         // Real UIKit recognizers/SwiftUI containment; no physical swipe/site test.
     }
 
+    func testAlternativeBrowserProfileChangesSyntheticPlayerSelectionAndPreservesStorage() async throws {
+        let agent = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148"
+        XCTAssertNotNil(VideoBrowserProfile.alternative(defaultAgent: agent, systemVersion: "26.5"))
+        XCTAssertNil(VideoBrowserProfile.alternative(defaultAgent: agent + " https://private.invalid/?token=SECRET", systemVersion: "26.5"))
+        XCTAssertNil(VideoBrowserProfile.alternative(defaultAgent: agent, systemVersion: "26.5 SECRET"))
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        state.setAuthorization(false)
+        await state.setAlternativeVideoProfile(true)
+        XCTAssertNil(view.customUserAgent); XCTAssertFalse(state.alternativeVideoProfile)
+        state.setAuthorization(true)
+        view.load(URLRequest(url: URL(string:"https://localhost:8843/profile-player")!))
+        try await ready(view)
+        let failed = try await view.callAsyncJavaScript("""
+        document.cookie='profile_fixture=ok; Path=/; Secure'; localStorage.setItem('profile_fixture','ok');
+        window.beforeProfileChange=true;
+        const v=document.getElementById('profileVideo');
+        for(let i=0;i<100 && !v.error;i++)await new Promise(r=>setTimeout(r,50));
+        return !!v.error;
+        """, arguments:[:],in:nil,contentWorld:.page) as? Bool
+        XCTAssertEqual(failed,true,"Fixture intentionally rejects the standard profile; not a real provider restriction")
+        state.navigationMethods[ObjectIdentifier(view)] = "POST"
+        await state.setAlternativeVideoProfile(true)
+        XCTAssertNil(view.customUserAgent); XCTAssertFalse(state.alternativeVideoProfile)
+        state.navigationMethods[ObjectIdentifier(view)] = "GET"
+        await state.setAlternativeVideoProfile(true)
+        XCTAssertTrue(state.alternativeVideoProfile)
+        XCTAssertTrue(view.customUserAgent?.contains("Safari/") == true)
+        var replaced=false
+        for _ in 0..<200 {
+            if (try? await view.evaluateJavaScript("typeof beforeProfileChange==='undefined' && !!document.getElementById('profileVideo')")) as? Bool == true { replaced=true;break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(replaced)
+        let played = try await view.callAsyncJavaScript("""
+        const v=document.getElementById('profileVideo');
+        await Promise.race([v.play(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('fixture timeout')),10000))]);
+        await new Promise(r=>setTimeout(r,300));
+        return !v.paused && v.currentTime>0 && localStorage.getItem('profile_fixture')==='ok' && document.cookie.includes('profile_fixture=ok');
+        """,arguments:[:],in:nil,contentWorld:.page) as? Bool
+        XCTAssertEqual(played,true)
+        XCTAssertTrue(state.view === view); XCTAssertEqual(state.creationCount,1)
+        XCTAssertFalse(state.mediaSuspended)
+        await state.setAlternativeVideoProfile(false)
+        XCTAssertFalse(state.alternativeVideoProfile); XCTAssertNil(view.customUserAgent)
+        XCTAssertTrue(state.view === view)
+        // Controlled server fixture + MP4 only: no real site, DRM or iPhone proof.
+    }
+
+    func testDetailedPlayerErrorsAreCategorizedWithoutExportingMessagesOrSources() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        state.clearDiagnostics()
+        _ = try await view.callAsyncJavaScript("""
+        const v=document.createElement('video');document.body.appendChild(v);
+        await new Promise(r=>setTimeout(r,100));
+        Object.defineProperty(v,'error',{value:{code:4,message:'AVFoundationErrorDomain Code=-11850 https://PRIVATE.invalid/path?token=SECRET'}});
+        v.dispatchEvent(new Event('error'));
+        document.dispatchEvent(new SecurityPolicyViolationEvent('securitypolicyviolation',{effectiveDirective:'media-src',blockedURI:'https://PRIVATE.invalid/?token=SECRET'}));
+        return true;
+        """,arguments:[:],in:nil,contentWorld:.page)
+        for _ in 0..<100 {
+            if state.streamingReport.contains("AVFoundation -11850") && state.streamingReport.contains("CSP media-src") { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(state.streamingReport.contains("AVFoundation -11850"))
+        XCTAssertTrue(state.streamingReport.contains("CSP media-src"))
+        for secret in ["PRIVATE","SECRET","localhost","https://"] { XCTAssertFalse(state.streamingReport.contains(secret)) }
+        XCTAssertFalse(state.mediaSuspended); XCTAssertTrue(state.view === view)
+        // Synthetic events exercise redaction; they do not prove the real cause.
+    }
+
 }
