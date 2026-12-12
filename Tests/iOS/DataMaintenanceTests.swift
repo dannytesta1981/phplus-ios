@@ -187,14 +187,14 @@ import WebKit
         _ = try await view.evaluateJavaScript("""
         window.compatMarker='retained'; document.cookie='compat_fixture=ok; Path=/; Secure';
         window.compatVideo=document.createElement('video'); document.body.appendChild(compatVideo);
-        window.compatCamera=document.createElement('video'); compatCamera.srcObject=new MediaStream(); document.body.appendChild(compatCamera);
+        window.compatCamera=document.createElement('video'); compatCamera.srcObject=new MediaStream(); document.body.appendChild(compatCamera); true;
         """)
         await state.enableLocalVideoCompatibility()
         let result = try await view.evaluateJavaScript("compatVideo.disableRemotePlayback===true && compatCamera.disableRemotePlayback===false && compatMarker==='retained' && document.cookie.includes('compat_fixture=ok')") as? Bool
         XCTAssertEqual(result,true)
         XCTAssertTrue(state.view === view); XCTAssertEqual(state.creationCount,1)
         XCTAssertEqual(state.initialLoadCount,1)
-        _ = try await view.evaluateJavaScript("window.laterVideo=document.createElement('video'); document.body.appendChild(laterVideo)")
+        _ = try await view.evaluateJavaScript("window.laterVideo=document.createElement('video'); document.body.appendChild(laterVideo); true;")
         for _ in 0..<50 {
             if (try? await view.evaluateJavaScript("laterVideo.disableRemotePlayback")) as? Bool == true { break }
             try await Task.sleep(nanoseconds:50_000_000)
