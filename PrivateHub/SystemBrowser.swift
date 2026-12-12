@@ -1,4 +1,5 @@
 import SwiftUI
+import SafariServices
 
 // The configured portal, never a captured verification URL, is handed to the
 // user's actual default browser. No callback, cookie or verification result is read.
@@ -69,6 +70,124 @@ struct AgeKeyBrowserHelp: View {
                 Button("Annulla", role: .cancel) {}
             }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { dismiss() } } }
+        }
+    }
+}
+
+// A real system browser, presented modally. Its web content and data store remain
+// opaque: no injection, current-URL capture, cookie copying or private API.
+@MainActor final class IntegratedBrowserController: NSObject, ObservableObject, SFSafariViewControllerDelegate, PrivacyMediaParticipant {
+    @Published private(set) var active = false
+    @Published private(set) var status: String?
+    @Published private(set) var initialLoadSucceeded: Bool?
+    private(set) var controller: SFSafariViewController?
+    weak var presentationAnchor: UIViewController?
+    override init() {
+        super.init()
+        MediaPrivacyHub.shared.register(self)
+    }
+    func open(portal: URL?, authorized: Bool) {
+        guard authorized, UIApplication.shared.applicationState == .active else {
+            status = "Sblocca phplus prima di aprire il browser di sistema."; return
+        }
+        guard !active, controller == nil,
+              let url = SystemBrowserPolicy.entry(portal) else {
+            status = "Browser non aperto: ingresso HTTPS non valido o browser già presente."; return
+        }
+        guard let window = presentationAnchor?.viewIfLoaded?.window, !window.isHidden,
+              let presenter = window.rootViewController,
+              presenter.presentedViewController == nil, !presenter.isBeingDismissed else {
+            status = "Browser non aperto: chiudi le altre schermate e riprova dal portale."; return
+        }
+        let configuration = SFSafariViewController.Configuration()
+        configuration.entersReaderIfAvailable = false
+        configuration.barCollapsingEnabled = false
+        let safari = SFSafariViewController(url: url, configuration: configuration)
+        safari.delegate = self
+        safari.dismissButtonStyle = .close
+        safari.modalPresentationStyle = .fullScreen
+        // Pause the old WebViews before the system browser is assigned/presented.
+        MediaPrivacyHub.shared.suspendAll()
+        initialLoadSucceeded = nil
+        controller = safari; active = true
+        status = "Browser di sistema aperto. Non è un esito di riproduzione o verifica."
+        presenter.present(safari, animated: false)
+        if safari.presentingViewController == nil {
+            closeForPrivacy()
+            status = "Browser non presentato da iOS. Il portale originale è conservato."
+            MediaPrivacyHub.shared.resumeVisible()
+        }
+    }
+    func closeForPrivacy() { close(resumeOriginal: false) }
+    func closeByUser() { close(resumeOriginal: true) }
+    private func close(resumeOriginal: Bool) {
+        guard let safari = controller else { return }
+        controller = nil; active = false
+        safari.delegate = nil
+        status = resumeOriginal
+            ? "Browser di sistema chiuso; portale originale conservato."
+            : "Browser di sistema chiuso per privacy. Dopo lo sblocco puoi riaprirlo dall’ingresso del portale; la sua ultima pagina non è accessibile a phplus."
+        safari.dismiss(animated: false) {
+            if resumeOriginal && UIApplication.shared.applicationState == .active { MediaPrivacyHub.shared.resumeVisible() }
+        }
+    }
+    func suspendCapture() { closeForPrivacy() }
+    func resumeMediaIfAllowed() {} // Never reopen the system browser automatically.
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
+        guard self.controller === controller else { return }
+        closeByUser()
+    }
+    func safariViewController(_ controller: SFSafariViewController, didCompleteInitialLoad didLoadSuccessfully: Bool) {
+        guard self.controller === controller else { return }
+        initialLoadSucceeded = didLoadSuccessfully
+        status = didLoadSuccessfully
+            ? "Ingresso caricato nel browser di sistema. Video e verifiche dipendono dal servizio."
+            : "Ingresso non caricato: usa i controlli del browser o Chiudi per tornare al portale."
+    }
+}
+
+// Only this empty anchor is a child. SFSafariViewController is always presented
+// as a visible full-screen modal, never embedded in the SwiftUI view hierarchy.
+struct IntegratedBrowserAnchor: UIViewControllerRepresentable {
+    let browser: IntegratedBrowserController
+    func makeUIViewController(context: Context) -> IntegratedBrowserAnchorController {
+        let controller = IntegratedBrowserAnchorController(); controller.browser = browser; return controller
+    }
+    func updateUIViewController(_ controller: IntegratedBrowserAnchorController, context: Context) { controller.browser = browser; controller.bind() }
+    static func dismantleUIViewController(_ controller: IntegratedBrowserAnchorController, coordinator: ()) {
+        if controller.browser?.presentationAnchor === controller { controller.browser?.presentationAnchor = nil }
+    }
+}
+@MainActor final class IntegratedBrowserAnchorController: UIViewController {
+    weak var browser: IntegratedBrowserController?
+    override func loadView() { view = UIView(); view.backgroundColor = .clear; view.isUserInteractionEnabled = false; view.accessibilityElementsHidden = true }
+    override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); bind() }
+    override func viewDidLayoutSubviews() { super.viewDidLayoutSubviews(); bind() }
+    func bind() { if viewIfLoaded?.window != nil { browser?.presentationAnchor = self } }
+}
+
+struct IntegratedBrowserHelp: View {
+    @Environment(\.dismiss) private var dismiss
+    let start: () -> Void
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Browser di sistema dentro phplus") {
+                    Text("Apre il portale con l’interfaccia Safari di iOS, separata dalla WebView di phplus. Nessuno script o adattamento del player viene inserito da phplus. Usa Chiudi nel browser per tornare al portale originale.")
+                    Text("Potrebbe essere necessario un nuovo login. Cookie e verifiche della WebView non vengono trasferiti; la riuscita dello streaming o di AgeKey non è garantita dall’apertura del browser.")
+                }
+                Section("Privacy e Face ID") {
+                    Text("È Safari standard, non navigazione incognito. iOS gestisce i suoi dati, separati dalla WebView; i comandi cache e cookie di phplus non li cancellano.")
+                    Text("Per proteggere il ritorno con Face ID, il browser viene chiuso quando phplus passa in background o viene bloccata. L’anteprima resta neutra. phplus non può leggere la pagina corrente di Safari: dopo lo sblocco si può riaprire soltanto l’ingresso configurato.")
+                    Text("Il pulsante Safari fornito da iOS può aprire il browser esterno in modalità normale: le sue schede non sono protette dal Face ID di phplus e phplus non può imporre l’incognito.")
+                    Text("Controlli multimediali, PiP e AirPlay appartengono a iOS. La loro assenza nella Dynamic Island o fuori dall’app non è garantita. La sessione privata di phplus rimane disponibile nella WebView.")
+                }
+                Section {
+                    Button("Apri portale nel browser di sistema") { start(); dismiss() }
+                }
+            }
+            .navigationTitle("Browser di sistema")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Annulla") { dismiss() } } }
         }
     }
 }

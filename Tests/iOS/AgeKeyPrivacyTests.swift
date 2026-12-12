@@ -1,6 +1,8 @@
 import XCTest
 import WebKit
 import AuthenticationServices
+import SafariServices
+import SwiftUI
 @testable import phplus
 
 @MainActor final class AgeKeyPrivacyTests: XCTestCase {
@@ -78,4 +80,104 @@ import AuthenticationServices
         state.dispose()
         // No real audio playback, camera, Dynamic Island or Live Activity was exercised.
     }
+    func testIntegratedSystemBrowserRejectsLockedInsecureAndMissingPresenter() {
+        let browser = IntegratedBrowserController()
+        browser.open(portal: URL(string:"https://portal.invalid"), authorized:false)
+        XCTAssertFalse(browser.active); XCTAssertNil(browser.controller)
+        XCTAssertTrue(browser.status?.contains("Sblocca") == true)
+        browser.open(portal: URL(string:"http://portal.invalid"), authorized:true)
+        XCTAssertFalse(browser.active); XCTAssertNil(browser.controller)
+        browser.open(portal: URL(string:"https://user:secret@portal.invalid"), authorized:true)
+        XCTAssertFalse(browser.active); XCTAssertNil(browser.controller)
+        browser.open(portal: URL(string:"https://portal.invalid"), authorized:true)
+        XCTAssertFalse(browser.active); XCTAssertNil(browser.controller)
+        XCTAssertFalse(browser.status?.contains("secret") == true)
+        browser.suspendCapture(); browser.resumeMediaIfAllowed()
+        XCTAssertFalse(browser.active,"No automatic opening on foreground")
+    }
+
+    func testRealIntegratedSafariModalPlaysControlledVideoAndClosesBeforeLock() async throws {
+        for _ in 0..<200 {
+            if UIApplication.shared.applicationState == .active { break }
+            try await Task.sleep(nanoseconds:100_000_000)
+        }
+        XCTAssertEqual(UIApplication.shared.applicationState,.active)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap{$0 as? UIWindowScene}.first{$0.activationState == .foregroundActive})
+        let state = WebState(); state.entry=URL(string:"https://localhost:8843/dashboard")!
+        state.setAuthorization(true)
+        let host=state.prepareHost(url:state.entry!)
+        let view=try XCTUnwrap(state.view)
+        let browser=state.integratedBrowser
+        let window=UIWindow(windowScene:scene);window.frame=scene.coordinateSpace.bounds
+        let root=UIViewController();window.rootViewController=root
+        let anchor=UIHostingController(rootView:Color.clear.background(IntegratedBrowserAnchor(browser:browser).frame(width:0,height:0)))
+        root.addChild(anchor);root.view.addSubview(anchor.view);anchor.view.frame=root.view.bounds;anchor.didMove(toParent:root)
+        root.view.addSubview(host);host.frame=root.view.bounds
+        window.makeKeyAndVisible();host.layoutIfNeeded();anchor.view.layoutIfNeeded()
+        defer { browser.closeForPrivacy();state.dispose();window.isHidden=true }
+        var ready=false
+        for _ in 0..<300 {
+            if browser.presentationAnchor?.viewIfLoaded?.window != nil,
+               (try? await view.evaluateJavaScript("document.readyState==='complete' && !!document.getElementById('fixtureReady')")) as? Bool == true {ready=true;break}
+            try await Task.sleep(nanoseconds:100_000_000)
+        }
+        XCTAssertTrue(ready)
+        _ = try await view.evaluateJavaScript("document.cookie='system_keep=ok; Path=/; Secure'; localStorage.setItem('system_keep','ok'); window.sameDocument='kept'; true")
+        browser.open(portal:URL(string:"https://localhost:8843/system-browser-preview"),authorized:true)
+        let safari=try XCTUnwrap(browser.controller)
+        XCTAssertTrue(root.presentedViewController === safari)
+        XCTAssertNil(safari.parent,"Safari must be modal, never a hidden child")
+        XCTAssertEqual(safari.modalPresentationStyle,.fullScreen)
+        XCTAssertFalse(safari.configuration.entersReaderIfAvailable)
+        XCTAssertFalse(safari.configuration.barCollapsingEnabled)
+        XCTAssertTrue(browser.active)
+        // Observe our controlled site's server callback, not Safari's private view
+        // hierarchy, content, cookies, navigation or media internals.
+        let configuration=URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest=2;configuration.timeoutIntervalForResource=3
+        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let network=URLSession(configuration:configuration);defer { network.invalidateAndCancel() }
+        var played=false
+        let deadline=Date().addingTimeInterval(45)
+        while Date()<deadline {
+            if let (data,_) = try? await network.data(from:URL(string:"https://localhost:8843/system-browser-status")!),
+               let value=try? JSONSerialization.jsonObject(with:data) as? [String:Bool],value["played"] == true {played=true;break}
+            try await Task.sleep(nanoseconds:200_000_000)
+        }
+        XCTAssertTrue(played,"The visible real Safari controller must play the controlled MP4")
+        for _ in 0..<50 {
+            if browser.initialLoadSucceeded != nil { break }
+            try await Task.sleep(nanoseconds:100_000_000)
+        }
+        XCTAssertEqual(browser.initialLoadSucceeded,true)
+        let curtain=PrivacyCurtain();curtain.hide(in:scene)
+        let cover=try XCTUnwrap(curtain.curtains[ObjectIdentifier(scene)])
+        XCTAssertFalse(cover.isHidden);XCTAssertEqual(cover.frame,scene.coordinateSpace.bounds)
+        XCTAssertEqual(cover.rootViewController?.view.backgroundColor?.cgColor.alpha,1)
+        state.setAuthorization(false) // Same production hook used by the Face ID lock.
+        XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        curtain.reveal(in:scene)
+        state.setAuthorization(true)
+        for _ in 0..<100 {
+            if root.presentedViewController == nil && host.window != nil {break}
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
+        let kept=try await view.evaluateJavaScript("sameDocument==='kept' && document.cookie.includes('system_keep=ok') && localStorage.getItem('system_keep')==='ok'") as? Bool
+        XCTAssertEqual(kept,true)
+        XCTAssertTrue(state.view === view);XCTAssertEqual(state.creationCount,1);XCTAssertEqual(state.initialLoadCount,1)
+        browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
+        XCTAssertTrue(browser.active)
+        let second=try XCTUnwrap(browser.controller)
+        browser.safariViewControllerDidFinish(second) // Standard Done callback.
+        XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
+        XCTAssertTrue(browser.active)
+        MediaPrivacyHub.shared.suspendAll() // Background path: do not reopen/resume Safari.
+        XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        browser.resumeMediaIfAllowed();XCTAssertFalse(browser.active)
+        XCTAssertTrue(state.view === view)
+        // Simulator + synthetic HTTPS MP4 only. No service/DRM/physical iPhone proof.
+    }
+
 }

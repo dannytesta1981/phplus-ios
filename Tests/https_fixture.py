@@ -4,7 +4,9 @@ from pathlib import Path
 import ssl
 import socket
 import re
+import json
 class Fixture(BaseHTTPRequestHandler):
+    system_video_played = False
     def redirect(self, destination, code=302):
         self.send_response(code)
         self.send_header('Location',destination)
@@ -16,6 +18,17 @@ class Fixture(BaseHTTPRequestHandler):
             return self.redirect('https://localhost:8843/scan-complete',303)
         self.send_error(404)
     def do_GET(self):
+        if self.path in ['/system-browser-status','/system-browser-played']:
+            if self.path == '/system-browser-played':
+                Fixture.system_video_played = True
+                print('SYSTEM_BROWSER_CONTROLLED_VIDEO_PLAYING',flush=True)
+            body=json.dumps({'played':Fixture.system_video_played}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers();self.wfile.write(body)
+            return
         if self.path == '/network-error':
             self.connection.shutdown(socket.SHUT_RDWR)
             self.connection.close()
@@ -55,6 +68,11 @@ class Fixture(BaseHTTPRequestHandler):
                 extra='''<script>window.webkit.messageHandlers.fixtureCapture.postMessage('context')</script><iframe allow="camera; microphone" src="https://127.0.0.1:8843/capture-frame"></iframe>'''
             elif self.path == '/capture-frame':
                 extra='''<script>window.webkit.messageHandlers.fixtureCapture.postMessage('context')</script>'''
+            elif self.path == '/system-browser-preview':
+                extra='''<video id="systemPreview" autoplay muted playsinline loop src="/preview.mp4"></video><script>
+                const v=document.getElementById('systemPreview');
+                v.addEventListener('playing',()=>fetch('/system-browser-played',{cache:'no-store',keepalive:true}),{once:true});
+                </script>'''
             elif self.path == '/profile-player':
                 extra='<video id="profileVideo" muted playsinline preload="auto" src="/profile-video.mp4"></video>'
             elif self.path == '/preview':

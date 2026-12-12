@@ -362,7 +362,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.4.5 (12) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.5.0 (13) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -375,6 +375,7 @@ struct PortalEditor: View {
     @Published var hasPopup = false
     @Published var recoveryVisible = false
     let systemBrowser = SystemBrowserController()
+    let integratedBrowser = IntegratedBrowserController()
     var mediaSuspended = false
     var closePopup: (() -> Void)?
     var entry: URL?
@@ -390,6 +391,7 @@ struct PortalEditor: View {
     private(set) var initialLoadCount = 0
     private(set) var creationCount = 0
     func setAuthorization(_ allowed: Bool) {
+        if !allowed { integratedBrowser.closeForPrivacy() }
         authorized = allowed
         if allowed { loadInitialIfNeeded(); retainedCoordinator?.resumeMediaIfAllowed() }
         else { retainedCoordinator?.suspendCapture(reason: "Blocco di sicurezza") }
@@ -475,6 +477,7 @@ struct PortalEditor: View {
     func dispose() {
         onCheckpoint = nil
         systemBrowser.close()
+        integratedBrowser.closeForPrivacy()
         retainedCoordinator?.cleanup()
         retainedCoordinator = nil; retainedHost = nil
     }
@@ -541,10 +544,12 @@ struct PortalBrowser: View {
     let portal: Portal
     @ObservedObject var state: WebState
     @ObservedObject private var browser: SystemBrowserController
+    @ObservedObject private var integrated: IntegratedBrowserController
     init(portal: Portal, state: WebState) {
         self.portal = portal
         self._state = ObservedObject(wrappedValue: state)
         self._browser = ObservedObject(wrappedValue: state.systemBrowser)
+        self._integrated = ObservedObject(wrappedValue: state.integratedBrowser)
     }
     @State private var startSystemBrowser = false
     @State private var diagnostics = false
@@ -553,6 +558,8 @@ struct PortalBrowser: View {
     @State private var privateBrowser = false
     @State private var privateSessionID = UUID()
     @State private var confirmVideoProfile = false
+    @State private var integratedHelp = false
+    @State private var startIntegrated = false
     var body: some View {
         VStack(spacing: 0) {
             if state.isPrivate { Text("Privata in phplus — i dati durano fino alla chiusura").font(.caption).padding(5) }
@@ -562,6 +569,11 @@ struct PortalBrowser: View {
                 Button { state.view?.endEditing(true) } label: { Image(systemName: "keyboard.chevron.compact.down") }.accessibilityLabel("Nascondi tastiera")
                 Button("Chiudi") { state.retainedCoordinator?.suspendCapture(reason: "Chiusura del portale"); dismiss() }
             }.padding(10)
+            if !state.isPrivate {
+                Button("Browser di sistema (Safari)", systemImage: "safari") { integratedHelp = true }
+                    .buttonStyle(.bordered).padding(.bottom, 6)
+                if let status = integrated.status { Text(status).font(.caption).padding(.horizontal) }
+            }
             if let status = state.playbackCompatibilityStatus {
                 HStack {
                     Text(status).font(.footnote)
@@ -587,15 +599,17 @@ struct PortalBrowser: View {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false } }
-        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false; integrated.closeForPrivacy() } }
+        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false; integrated.closeForPrivacy() } }
         .background(BrowserNavigationGestureScope().frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true))
+        .background(IntegratedBrowserAnchor(browser: integrated).frame(width: 0, height: 0).allowsHitTesting(false))
         .navigationTitle(state.isPrivate ? "Privata · " + portal.title : portal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     if !state.isPrivate {
+                        Button("Browser di sistema (Safari)", systemImage: "safari") { integratedHelp = true }
                         Button("Dati siti: cache e cookie", systemImage: "externaldrive") { websiteData = true }
                         Button("Apri sessione privata in phplus", systemImage: "eye.slash") { privateSessionID = UUID(); privateBrowser = true }
                     }
@@ -626,6 +640,11 @@ struct PortalBrowser: View {
         } message: {
             Text("Prova sperimentale per i siti che scelgono il player in base al browser dichiarato. phplus resta una WKWebView: non aggiunge codec, DRM o supporto AgeKey. Conserva cookie e sessioni, ma ricarica la pagina e può interrompere un’operazione. Non attivarla durante pagamenti o verifiche. Si può ripristinare il profilo standard dal menu; non viene salvata dopo la chiusura del processo.")
         }
+        .sheet(isPresented: $integratedHelp, onDismiss: {
+            guard startIntegrated else { return }
+            startIntegrated = false
+            integrated.open(portal: state.entry, authorized: security.unlocked && state.authorized && !state.isPrivate)
+        }) { IntegratedBrowserHelp { startIntegrated = true } }
         .sheet(isPresented: $websiteData) { WebsiteDataView(entry: state.entry, current: state.view?.url) }
         .fullScreenCover(isPresented: $privateBrowser) { PrivatePortalView(portal: portal).id(privateSessionID).environmentObject(security) }
         .sheet(isPresented: $ageKey, onDismiss: {
