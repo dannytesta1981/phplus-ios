@@ -237,6 +237,43 @@ struct PortalEditor: View {
 
 @MainActor final class WebState: ObservableObject {
     weak var view: WKWebView?
+    let websiteDataStore: WKWebsiteDataStore
+    let isPrivate: Bool
+    @Published var browserID = UUID()
+    @Published var pageWasReset = false
+    init(websiteDataStore: WKWebsiteDataStore = .default(), isPrivate: Bool = false) {
+        self.websiteDataStore = websiteDataStore
+        self.isPrivate = isPrivate
+        WebSessionRegistry.shared.register(self)
+    }
+    func resetForDataRemoval() {
+        retainedCoordinator?.cleanup()
+        retainedCoordinator = nil; retainedHost = nil; view = nil
+        restoredURL = nil
+        navigationMethods.removeAll(); restoreCandidates.removeAll()
+        initialLoadCount = 1 // Explicit Home only; do not replay POST/authentication URLs.
+        previousEvidence = nil
+        pageWasReset = true; recoveryVisible = true
+        browserID = UUID()
+    }
+    func reloadIgnoringCache() {
+        guard authorized, let view = view else { return }
+        guard navigationMethods[ObjectIdentifier(view)] == "GET" else {
+            error = "Ricarica senza cache non eseguita: operazione non GET. Usa il sito o Pagina iniziale."; return
+        }
+        retainedCoordinator?.cancelPendingDialog(); view.stopLoading(); resumePage(); view.reloadFromOrigin()
+    }
+    func inspectPlayback() {
+        guard let view = view else { return }
+        Task { @MainActor [weak self] in
+            let result = try? await view.callAsyncJavaScript("return Array.from(document.querySelectorAll('video,audio')).slice(0,8).map(v=>({ready:v.readyState,network:v.networkState,paused:v.paused,error:v.error?.code || 0}));", arguments: [:], in: nil, contentWorld: .page) as? [[String: Any]]
+            guard let result = result else { self?.record("STREAMING", "Nessun dato osservabile: video incorporato, player protetto o script non disponibile"); return }
+            if result.isEmpty { self?.record("STREAMING", "Nessun player osservabile nel documento principale; può essere in un iframe o protetto") }
+            for item in result {
+                self?.record("STREAMING", "readyState=\(item["ready"] as? Int ?? -1), networkState=\(item["network"] as? Int ?? -1), pausa=\(item["paused"] as? Bool ?? true), errore=\(item["error"] as? Int ?? -1). Non determina da solo una causa cookie o DRM")
+            }
+        }
+    }
     @Published var error: String?
     @Published var events: [String] = []
     @Published var hasPopup = false
@@ -272,7 +309,7 @@ struct PortalEditor: View {
     }
     func openEntry() {
         guard authorized else { return }
-        recoveryVisible = false
+        recoveryVisible = false; pageWasReset = false
         let coordinator = coordinator()
         coordinator.stopForRecovery()
         guard let entry = entry, let view = coordinator.windows.first else { return }
@@ -320,7 +357,7 @@ struct PortalEditor: View {
             }
         }
         let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .default()
+        configuration.websiteDataStore = websiteDataStore
         configuration.defaultWebpagePreferences.allowsContentJavaScript = true
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true
@@ -416,22 +453,27 @@ struct PortalBrowser: View {
     @State private var startSystemBrowser = false
     @State private var diagnostics = false
     @State private var ageKey = false
+    @State private var websiteData = false
+    @State private var privateBrowser = false
+    @State private var privateSessionID = UUID()
     var body: some View {
         VStack(spacing: 0) {
+            if state.isPrivate { Text("Privata in phplus — i dati durano fino alla chiusura").font(.caption).padding(5) }
             HStack {
                 Button("Torna al portale") { state.returnToPortal() }.accessibilityIdentifier("returnToPortal")
                 Spacer()
+                Button { state.view?.endEditing(true) } label: { Image(systemName: "keyboard.chevron.compact.down") }.accessibilityLabel("Nascondi tastiera")
                 Button("Chiudi") { state.retainedCoordinator?.suspendCapture(); dismiss() }
             }.padding(10)
             if let message = state.error { Text(message).font(.footnote).padding().accessibilityIdentifier("webError") }
             if let status = browser.status { Text(status).font(.footnote).padding(8) }
             ZStack {
-                if let url = URL(string: portal.url) { BrowserView(url: url, state: state) }
+                if let url = URL(string: portal.url) { BrowserView(url: url, state: state).id(state.browserID) }
                 if state.recoveryVisible {
                     VStack(spacing: 18) {
                         Text("Recupero del portale").font(.headline)
-                        Text("La pagina e i cookie sono conservati. Non è stata avviata una nuova verifica né ricaricata la pagina iniziale.")
-                        Button("Riprendi pagina conservata") { state.resumePage() }
+                        Text(state.pageWasReset ? "I dati sono stati aggiornati. Riapri esplicitamente la pagina iniziale per continuare." : "La pagina e i cookie sono conservati. Non è stata avviata una nuova verifica né ricaricata la pagina iniziale.")
+                        if !state.pageWasReset { Button("Riprendi pagina conservata") { state.resumePage() } }
                         if state.coordinator().canReturnThroughHistory {
                             Button("Pagina precedente del portale") { state.coordinator().returnThroughHistory() }
                         }
@@ -442,15 +484,22 @@ struct PortalBrowser: View {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; startSystemBrowser = false; ageKey = false } }
-        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; startSystemBrowser = false; ageKey = false } }
-        .navigationTitle(portal.title)
+        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
+        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; websiteData = false; startSystemBrowser = false; ageKey = false } }
+        .navigationTitle(state.isPrivate ? "Privata · " + portal.title : portal.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    if !state.isPrivate {
+                        Button("Dati siti: cache e cookie", systemImage: "externaldrive") { websiteData = true }
+                        Button("Apri sessione privata in phplus", systemImage: "eye.slash") { privateSessionID = UUID(); privateBrowser = true }
+                    }
+                    Button("Ricarica senza cache", systemImage: "arrow.clockwise.circle") { state.reloadIgnoringCache() }
+                    Button("Nascondi tastiera", systemImage: "keyboard.chevron.compact.down") { state.view?.endEditing(true) }
+                    Button("Controlla streaming", systemImage: "play.rectangle") { state.inspectPlayback(); diagnostics = true }
                     Button("Diagnostica", systemImage: "stethoscope") { state.captureStatus(); state.inspectPasskeyAvailability(); diagnostics = true }
-                    Button("AgeKey / browser di sistema", systemImage: "key") { ageKey = true }
+                    Button("Browser esterno / Safari privato", systemImage: "safari") { ageKey = true }
                     if state.hasPopup { Button("Chiudi finestra del sito", systemImage: "xmark") { state.closePopup?() } }
                 } label: { Image(systemName: "ellipsis.circle") }
             }
@@ -462,6 +511,9 @@ struct PortalBrowser: View {
                 Button { state.reloadPage() } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Ricarica")
             }
         }
+        .ignoresSafeArea(.keyboard, edges: .bottom)
+        .sheet(isPresented: $websiteData) { WebsiteDataView(entry: state.entry, current: state.view?.url) }
+        .fullScreenCover(isPresented: $privateBrowser) { PrivatePortalView(portal: portal).id(privateSessionID).environmentObject(security) }
         .sheet(isPresented: $ageKey, onDismiss: {
             guard startSystemBrowser else { return }
             startSystemBrowser = false
@@ -470,7 +522,7 @@ struct PortalBrowser: View {
             browser.open(portal: state.entry)
             state.record("AGEKEY", "Apertura esplicita dell’ingresso del portale nel browser esterno richiesta. Nessun esito o sessione trasferito")
         }) {
-            AgeKeyBrowserHelp(browser: browser) { startSystemBrowser = true }
+            AgeKeyBrowserHelp(browser: browser, entry: state.entry) { startSystemBrowser = true }
         }
         .onChange(of: browser.active) { _, active in if !active { state.retainedCoordinator?.resumeMediaIfAllowed() } }
         .sheet(isPresented: $diagnostics) {
@@ -486,7 +538,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.events.removeAll() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.3.2")
+                .navigationTitle("Diagnostica 1.4")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -527,12 +579,18 @@ struct BrowserView: UIViewRepresentable {
         init(state: WebState) { self.state = state; super.init(); MediaPrivacyHub.shared.register(self) }
         func attach(_ webView: WKWebView, to host: UIView) {
             self.host = host
-            webView.frame = host.bounds
-            webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            webView.translatesAutoresizingMaskIntoConstraints = false
+            webView.scrollView.contentInsetAdjustmentBehavior = .never
             webView.navigationDelegate = self
             webView.uiDelegate = self
             webView.allowsBackForwardNavigationGestures = true
             host.addSubview(webView)
+            NSLayoutConstraint.activate([
+                webView.leadingAnchor.constraint(equalTo: host.leadingAnchor),
+                webView.trailingAnchor.constraint(equalTo: host.trailingAnchor),
+                webView.topAnchor.constraint(equalTo: host.topAnchor),
+                webView.bottomAnchor.constraint(equalTo: host.keyboardLayoutGuide.topAnchor)
+            ])
             windows.append(webView)
             state.view = webView
             if state.hasPopup != (windows.count > 1) { state.hasPopup = windows.count > 1 }

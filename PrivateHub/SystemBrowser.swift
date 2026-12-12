@@ -39,26 +39,35 @@ enum SystemBrowserPolicy {
 struct AgeKeyBrowserHelp: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var browser: SystemBrowserController
+    let entry: URL?
     let start: () -> Void
+    @State private var copied = false
+    @State private var confirmNormal = false
     var body: some View {
         NavigationStack {
             Form {
-                Section("AgeKey nel browser esterno") {
-                    Text("Apri il portale dall’inizio nel browser predefinito di iOS (Safari se impostato). Completa lì accesso, AgeKey e ritorno al portale, mantenendo tutto il percorso nello stesso browser. Non viene inoltrato l’URL temporaneo di verifica.")
-                    Text("Usa una scheda normale per conservare i dati che il servizio consente. Il gestore credenziali di iOS e il sito decidono se la AgeKey esistente può essere riutilizzata. Face Scan resta disponibile in phplus.")
+                Section("Safari in modalità privata") {
+                    Text("iOS non consente a phplus di forzare l’apertura di un link in una scheda privata esterna. Per evitare un’apertura normale involontaria, copia l’indirizzo, apri Safari, scegli il gruppo Privata e incollalo lì.")
+                    Button("Copia indirizzo per Safari privato") {
+                        guard let url = SystemBrowserPolicy.entry(entry) else { return }
+                        UIPasteboard.general.setItems([[UIPasteboard.typeAutomatic: url.absoluteString]], options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                        copied = true
+                    }
+                    if copied { Text("Indirizzo copiato, solo su questo dispositivo, per 2 minuti.").font(.footnote) }
+                    Text("La voce ‘Sessione privata in phplus’ nel menu usa dati temporanei separati. È un browser interno: alcuni servizi o AgeKey possono richiedere Safari.").font(.footnote)
                 }
-                Section("Sessioni e ritorno") {
-                    Text("Cookie e verifica del browser esterno non vengono trasferiti alla WebView. Tornando a phplus ritrovi la sua pagina precedente, che potrebbe richiedere ancora la verifica. Non è previsto un ritorno automatico registrato per questi portali.")
-                }
-                Section("Privacy fuori da phplus") {
-                    Text("Face ID protegge l’accesso a phplus, non Safari o altri browser. Anteprime, cronologia, sincronizzazione, cookie, schede e attività multimediali esterne sono controllati dal browser. phplus non può oscurarli, fermarli o chiuderli. Usa le protezioni e i comandi del browser.")
-                }
-                Section {
-                    Button("Apri intero portale nel browser esterno") { dismiss(); start() }.disabled(browser.active)
+                Section("Apertura esterna opzionale") {
+                    Button("Apri esternamente — modalità non garantita") { confirmNormal = true }.disabled(browser.active)
+                    Text("Questo comando può aprire una scheda normale. La modalità privata, i cookie, la cronologia e le anteprime esterne dipendono dal browser e non sono protetti dal Face ID di phplus.").font(.footnote)
+                    Text("Il browser esterno usa una sessione separata: login e verifiche non vengono trasferiti alla WebView.").font(.footnote)
                     if let status = browser.status { Text(status).font(.footnote) }
                 }
             }
-            .navigationTitle("AgeKey esterna")
+            .navigationTitle("Browser e privacy")
+            .confirmationDialog("Aprire esternamente senza garanzia di modalità privata?", isPresented: $confirmNormal, titleVisibility: .visible) {
+                Button("Apri comunque nel browser esterno") { dismiss(); start() }
+                Button("Annulla", role: .cancel) {}
+            }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { dismiss() } } }
         }
     }

@@ -8,6 +8,14 @@ enum MediaDiagnostics {
     // Only these fixed codes enter the local log. Never accept site-supplied text,
     // constraints, device IDs, URLs, error messages or captured media.
     static let messages: [String: (String, String)] = [
+        "playbackPlaying": ("STREAMING", "Riproduzione avviata"),
+        "playbackWaiting": ("STREAMING", "Player in attesa di dati: non dimostra un problema cookie"),
+        "playbackStalled": ("STREAMING", "Trasferimento media in stallo: controlla rete, sito e sessione"),
+        "playbackAborted": ("STREAMING", "Caricamento media interrotto"),
+        "playbackNetwork": ("STREAMING", "Errore di rete del player"),
+        "playbackDecode": ("STREAMING", "Errore di decodifica media"),
+        "playbackUnsupported": ("LIMITAZIONE SITO", "Sorgente o formato media non supportato; possibile limite del player/WebKit"),
+        "playbackUnknown": ("STREAMING", "Errore player non classificato"),
         "secure": ("CONTESTO", "Contesto sicuro disponibile"),
         "insecure": ("LIMITAZIONE SITO", "Contesto non sicuro: acquisizione non disponibile"),
         "available": ("API", "navigator.mediaDevices.getUserMedia disponibile"),

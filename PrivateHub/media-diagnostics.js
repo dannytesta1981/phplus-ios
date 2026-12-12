@@ -34,3 +34,29 @@
     };
   } catch (_) { emit('instrumentationUnavailable'); }
 })();
+
+// Passive player diagnostics only: never read src, titles, URLs or media contents.
+(() => {
+  'use strict';
+  if (typeof document.querySelectorAll !== 'function') return;
+  const seen = new WeakSet();
+  const emit = code => { try { window.webkit.messageHandlers.phplusMedia.postMessage({code}); } catch (_) {} };
+  const attach = node => {
+    if (!node || typeof node.querySelectorAll !== 'function') return;
+    const media = Array.from(node.querySelectorAll('video,audio'));
+    if (node.matches && node.matches('video,audio')) media.push(node);
+    for (const element of media) {
+      if (seen.has(element)) continue;
+      seen.add(element);
+      element.addEventListener('playing', () => emit('playbackPlaying'));
+      element.addEventListener('waiting', () => emit('playbackWaiting'));
+      element.addEventListener('stalled', () => emit('playbackStalled'));
+      element.addEventListener('error', () => emit(({1:'playbackAborted',2:'playbackNetwork',3:'playbackDecode',4:'playbackUnsupported'})[element.error && element.error.code] || 'playbackUnknown'));
+    }
+  };
+  attach(document);
+  document.addEventListener('DOMContentLoaded', () => attach(document), {once:true});
+  if (typeof MutationObserver !== 'undefined') new MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) attach(node);
+  }).observe(document, {childList:true,subtree:true});
+})();
