@@ -310,6 +310,7 @@ struct PortalEditor: View {
             view.customUserAgent = agent
         } else { view.customUserAgent = nil }
         alternativeVideoProfile = enabled
+        error = nil
         recordStreaming("PROFILO BROWSER", enabled
             ? "Alternativo attivato esplicitamente; stessa WebView e dati. Non aggiunge API, codec, DRM o supporto AgeKey"
             : "Standard ripristinato esplicitamente; stessa WebView e dati")

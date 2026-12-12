@@ -333,9 +333,10 @@ import WebKit
         let (state, window) = try await fixture()
         defer { state.dispose(); window.isHidden = true }
         let view = try XCTUnwrap(state.view)
+        let standardOverride = view.customUserAgent
         state.setAuthorization(false)
         await state.setAlternativeVideoProfile(true)
-        XCTAssertNil(view.customUserAgent); XCTAssertFalse(state.alternativeVideoProfile)
+        XCTAssertEqual(view.customUserAgent,standardOverride); XCTAssertFalse(state.alternativeVideoProfile)
         state.setAuthorization(true)
         view.load(URLRequest(url: URL(string:"https://localhost:8843/profile-player")!))
         try await ready(view)
@@ -347,9 +348,11 @@ import WebKit
         return !!v.error;
         """, arguments:[:],in:nil,contentWorld:.page) as? Bool
         XCTAssertEqual(failed,true,"Fixture intentionally rejects the standard profile; not a real provider restriction")
+        let standardAgent = try await view.evaluateJavaScript("navigator.userAgent") as? String
+        XCTAssertNotNil(standardAgent)
         state.navigationMethods[ObjectIdentifier(view)] = "POST"
         await state.setAlternativeVideoProfile(true)
-        XCTAssertNil(view.customUserAgent); XCTAssertFalse(state.alternativeVideoProfile)
+        XCTAssertEqual(view.customUserAgent,standardOverride); XCTAssertFalse(state.alternativeVideoProfile)
         state.navigationMethods[ObjectIdentifier(view)] = "GET"
         await state.setAlternativeVideoProfile(true)
         XCTAssertTrue(state.alternativeVideoProfile)
@@ -369,8 +372,17 @@ import WebKit
         XCTAssertEqual(played,true)
         XCTAssertTrue(state.view === view); XCTAssertEqual(state.creationCount,1)
         XCTAssertFalse(state.mediaSuspended)
+        _ = try await view.evaluateJavaScript("window.beforeStandardChange=true")
         await state.setAlternativeVideoProfile(false)
-        XCTAssertFalse(state.alternativeVideoProfile); XCTAssertNil(view.customUserAgent)
+        XCTAssertFalse(state.alternativeVideoProfile); XCTAssertEqual(view.customUserAgent,standardOverride)
+        var standardReloaded=false
+        for _ in 0..<200 {
+            if (try? await view.evaluateJavaScript("typeof beforeStandardChange==='undefined' && !!document.getElementById('profileVideo')")) as? Bool == true { standardReloaded=true;break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(standardReloaded)
+        let restoredAgent = try await view.evaluateJavaScript("navigator.userAgent") as? String
+        XCTAssertEqual(restoredAgent,standardAgent,"Restoring standard must restore the effective UA, regardless of nil/empty getter representation")
         XCTAssertTrue(state.view === view)
         // Controlled server fixture + MP4 only: no real site, DRM or iPhone proof.
     }
