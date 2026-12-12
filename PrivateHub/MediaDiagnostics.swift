@@ -18,11 +18,23 @@ enum LocalVideoCompatibility {
       if (typeof ManagedMediaSource !== 'function') return {available:false,changed:0};
       const marker=Symbol.for('phplus.local-video-compatibility');
       if (window[marker]) return {available:true,changed:window[marker]()};
+      const attempts=new WeakMap();
+      let restored=0, limited=0;
       const apply=video => {
         if (!video || video.localName!=='video' || !('disableRemotePlayback' in video)) return 0;
         try {
           if (typeof MediaStream==='function' && video.srcObject instanceof MediaStream) return 0;
           if (video.disableRemotePlayback===true) return 0;
+          let state=attempts.get(video);
+          if (!state) { state={writes:0,repairs:0,limited:false}; attempts.set(video,state); }
+          if (state.writes>0) {
+            if (state.repairs>=3) {
+              if (!state.limited) { state.limited=true; limited++; }
+              return 0;
+            }
+            state.repairs++; restored++;
+          }
+          state.writes++;
           video.disableRemotePlayback=true;
           return video.disableRemotePlayback===true ? 1 : 0;
         } catch (_) { return 0; }
@@ -35,11 +47,15 @@ enum LocalVideoCompatibility {
         return count;
       };
       const refresh=()=>scan(document);
+      refresh.snapshot=()=>({active:true,restored,limited});
       Object.defineProperty(window,marker,{value:refresh,configurable:true});
       const observer=new MutationObserver(records=> {
-        for (const record of records) for (const node of record.addedNodes) scan(node);
+        for (const record of records) {
+          if (record.type==='attributes') apply(record.target);
+          else for (const node of record.addedNodes) scan(node);
+        }
       });
-      observer.observe(document,{subtree:true,childList:true});
+      observer.observe(document,{subtree:true,childList:true,attributes:true,attributeFilter:['disableremoteplayback']});
       document.addEventListener('loadstart',event=>apply(event.target),true);
       return {available:true,changed:refresh()};
     })();

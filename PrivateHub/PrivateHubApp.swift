@@ -263,6 +263,7 @@ struct PortalEditor: View {
         }
         retainedCoordinator?.cancelPendingDialog(); view.stopLoading(); resumePage(); view.reloadFromOrigin()
     }
+    @Published private(set) var lastPlaybackCompatibilityAction: String?
     @Published var playbackCompatibilityStatus: String?
     func enableLocalVideoCompatibility() async {
         guard authorized, !recoveryVisible, UIApplication.shared.applicationState == .active,
@@ -272,12 +273,14 @@ struct PortalEditor: View {
             let available = (result?["available"] as? Bool) == true
             let count = max(0, min(result?["changed"] as? Int ?? 0, 1000))
             playbackCompatibilityStatus = available
-                ? "Compatibilità video applicata alla pagina principale (\(count) elementi aggiornati). Premi Play nel sito. Resta attiva solo in questo documento; non garantisce il supporto allo stream."
+                ? "Compatibilità video applicata alla pagina principale (\(count) elementi aggiornati). Premi Play nel sito. In questo documento phplus tenta fino a 3 ripristini per video se il sito la rimuove. Una nuova pagina richiede di riattivarla. Il supporto allo stream resta da verificare."
                 : "ManagedMediaSource non disponibile in questa pagina; nessuna modifica applicata."
+            lastPlaybackCompatibilityAction = available ? "Applicata a \(count) video nel documento allora aperto" : "MMS non disponibile; nessuna modifica applicata"
             recordStreaming("PLAYER", available
                 ? "Recupero esplicito: disableRemotePlayback attivo per i video della pagina principale (\(count) aggiornati); stream fotocamera esclusi. Nessun reload/play/load da phplus"
                 : "Recupero esplicito non applicato: ManagedMediaSource non disponibile")
         } catch {
+            lastPlaybackCompatibilityAction = "Comando non applicato: script non disponibile"
             playbackCompatibilityStatus = "Compatibilità non applicata: pagina o script non disponibile. Sessione conservata."
             recordStreaming("PLAYER", "Recupero esplicito non applicato: script non disponibile")
         }
@@ -286,6 +289,11 @@ struct PortalEditor: View {
         guard let view = view else { return }
         Task { @MainActor [weak self] in
             self?.recordStreaming("APP MEDIA", "Controllo: app attiva=\(UIApplication.shared.applicationState == .active), sbloccata=\(self?.authorized == true), sospesa da app=\(self?.mediaSuspended == true), finestra visibile=\(view.window?.isHidden == false)")
+            let compatibility = try? await view.callAsyncJavaScript("const helper=window[Symbol.for('phplus.local-video-compatibility')]; return typeof helper?.snapshot==='function' ? helper.snapshot() : {active:false,restored:0,limited:0};", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
+            let active = (compatibility?["active"] as? Bool) == true
+            let restored = max(0,min(compatibility?["restored"] as? Int ?? 0,10000))
+            let limited = max(0,min(compatibility?["limited"] as? Int ?? 0,10000))
+            self?.recordStreaming("PLAYER", "Compatibilità nel documento corrente=\(active); impostazioni ripristinate=\(restored); video con limite conflitti raggiunto=\(limited). Se il documento cambia occorre riattivarla")
             let capabilities = try? await view.callAsyncJavaScript("return {mediaSource:typeof MediaSource!=='undefined',managedMediaSource:typeof ManagedMediaSource!=='undefined',eme:typeof navigator.requestMediaKeySystemAccess==='function',legacyKeys:typeof WebKitMediaKeys!=='undefined',hls:!!document.createElement('video').canPlayType('application/vnd.apple.mpegurl'),mp4:!!document.createElement('video').canPlayType('video/mp4')};", arguments: [:], in: nil, contentWorld: .page) as? [String: Any]
             if let capabilities = capabilities {
                 let names = ["mediaSource", "managedMediaSource", "eme", "legacyKeys", "hls", "mp4"]
@@ -310,11 +318,15 @@ struct PortalEditor: View {
         if streamingEvents.count > 120 { streamingEvents.removeFirst(streamingEvents.count - 120) }
         record(category, detail)
     }
+    func clearDiagnostics() {
+        events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
+    }
     var streamingReport: String {
-        "phplus 1.4.2 (9) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.4.3 (10) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
+        "Ultimo comando esplicito: " + (lastPlaybackCompatibilityAction ?? "non registrato in questa sessione") + "\n" +
         "Nessun URL, origine, cookie, token o dato del contenuto. I segnali del sito non sono una prova definitiva.\n" +
         streamingEvents.joined(separator: "\n")
     }
@@ -594,10 +606,10 @@ struct PortalBrowser: View {
                     Section {
                         Button("Aggiorna stato iOS") { state.captureStatus() }
                         Button("Impostazioni di phplus") { if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) } }
-                        Button("Cancella diagnostica") { state.events.removeAll(); state.streamingEvents.removeAll() }
+                        Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica 1.4.2")
+                .navigationTitle("Diagnostica 1.4.3")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

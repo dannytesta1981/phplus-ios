@@ -240,4 +240,42 @@ import WebKit
         // Real WebKit sourceopen on simulator; no video bytes/DRM/provider test.
     }
 
+    func testCompatibilityRepairsSiteAttributeResetsWithoutInfiniteLoopAndExpiresWithDocument() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        _ = try await view.evaluateJavaScript("window.compatVideo=document.createElement('video'); document.body.appendChild(compatVideo); window.oldDocMarker=true; document.cookie='repair_fixture=ok; Path=/; Secure'; true;")
+        await state.enableLocalVideoCompatibility()
+        let result = try await view.callAsyncJavaScript("""
+        const helper=window[Symbol.for('phplus.local-video-compatibility')];
+        let repaired=true;
+        for(let i=0;i<3;i++) {
+          compatVideo.disableRemotePlayback=false;
+          await new Promise(resolve=>setTimeout(resolve,50));
+          repaired=repaired && compatVideo.disableRemotePlayback;
+        }
+        compatVideo.disableRemotePlayback=false;
+        await new Promise(resolve=>setTimeout(resolve,50));
+        return {repaired,stopped:!compatVideo.disableRemotePlayback,...helper.snapshot()};
+        """, arguments:[:],in:nil,contentWorld:.page) as? [String:Any]
+        XCTAssertEqual(result?["repaired"] as? Bool,true)
+        XCTAssertEqual(result?["stopped"] as? Bool,true)
+        XCTAssertEqual(result?["restored"] as? Int,3)
+        XCTAssertEqual(result?["limited"] as? Int,1)
+        XCTAssertFalse(state.mediaSuspended)
+        XCTAssertTrue(state.view === view); XCTAssertEqual(state.initialLoadCount,1)
+        for _ in 0..<150 { state.recordStreaming("STREAMING","Synthetic rolling event") }
+        XCTAssertTrue(state.streamingReport.contains("Ultimo comando esplicito: Applicata"))
+        view.load(URLRequest(url:state.entry!)) // Explicit test-only document replacement.
+        var replaced=false
+        for _ in 0..<200 {
+            if (try? await view.evaluateJavaScript("typeof oldDocMarker==='undefined' && !!document.getElementById('fixtureReady')")) as? Bool == true { replaced=true;break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(replaced)
+        let next = try await view.evaluateJavaScript("typeof window[Symbol.for('phplus.local-video-compatibility')]==='undefined' && document.cookie.includes('repair_fixture=ok')") as? Bool
+        XCTAssertEqual(next,true,"No automatic compatibility hook in the next document; cookies remain")
+        XCTAssertTrue(state.view === view)
+    }
+
 }

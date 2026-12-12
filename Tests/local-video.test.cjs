@@ -21,3 +21,12 @@ const later=f.video();f.callbacks[0]([{addedNodes:[later]}]);assert.equal(later.
 const laterCamera=f.video(true);f.callbacks[0]([{addedNodes:[laterCamera]}]);assert.equal(laterCamera.disableRemotePlayback,false);
 ordinary.disableRemotePlayback=false;f.listeners.loadstart({target:ordinary});assert.equal(ordinary.disableRemotePlayback,true);
 console.log('Explicit local video compatibility: availability, idempotency, camera stream exclusion, new elements; no source/keys/play/load/pause access: PASS');
+// A site can reset the reflected attribute after loadstart. Repair at most 3 times.
+for(let i=0;i<2;i++) { ordinary.disableRemotePlayback=false; f.callbacks[0]([{type:'attributes',target:ordinary}]); assert.equal(ordinary.disableRemotePlayback,true); }
+const helper=f.window[Symbol.for('phplus.local-video-compatibility')];
+assert.equal(helper.snapshot().restored,3);
+ordinary.disableRemotePlayback=false;f.callbacks[0]([{type:'attributes',target:ordinary}]);
+assert.equal(ordinary.disableRemotePlayback,false);assert.equal(helper.snapshot().limited,1);
+f.callbacks[0]([{type:'attributes',target:ordinary}]);assert.equal(helper.snapshot().limited,1);
+camera.disableRemotePlayback=false;f.callbacks[0]([{type:'attributes',target:camera}]);assert.equal(camera.disableRemotePlayback,false);
+console.log('Attribute reset: 3 repairs, then bounded stop; camera exclusion retained: PASS');

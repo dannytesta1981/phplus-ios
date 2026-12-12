@@ -1,4 +1,4 @@
-# phplus 1.4.2 — Recupero esplicito ManagedMediaSource
+# phplus 1.4.3 — Conservazione della compatibilità video
 
 Aggiornamento dell'app esistente: bundle com.phplus.app, build 7, iPhone ARM64 iOS 17+. Firmare con Feather come aggiornamento mantenendo bundle/identità, senza disinstallare. Nessuna cancellazione automatica dei dati al primo avvio.
 
@@ -45,3 +45,11 @@ Menu → Compatibilità video iPhone (questa pagina) imposta la proprietà pubbl
 Apple documenta che ManagedMediaSource richiede una sorgente alternativa AirPlay o la disabilitazione della riproduzione remota sul media element. La proprietà nativa WKWebViewConfiguration che disabilita AirPlay non imposta l’attributo DOM. Questo comando prova il secondo percorso documentato mantenendo AirPlay e PiP disabilitati. Fonti: https://developer.apple.com/videos/play/wwdc2023/10122/ e https://webkit.org/blog/15036/how-to-use-media-source-extensions-with-airplay/ . Non è provato che il sito segnalato usi MMS o che questa sia la causa del suo errore 4.
 
 Il rapporto reale 1.4.1 ha mostrato readyState=0, networkState=3, nessun evento playing/metadati e ripetuti errori 4 prima dello stop nativo. Quindi non dimostra l’avvio effettivo del video, un errore cookie, un rifiuto DRM o uno stop iniziale causato dall’app. MediaSource assente e ManagedMediaSource presente non dimostrano un difetto. Il nuovo comando è un recupero opzionale da verificare sul dispositivo, non una risoluzione dichiarata.
+
+## 1.4.3, build 10
+
+La schermata reale dell’utente conferma che il comando 1.4.2 aveva aggiornato un video, mentre i rapporti successivi indicavano il flag remoto nuovamente falso. Il codice 1.4.2 osservava aggiunte DOM e loadstart, ma non le modifiche successive dell’attributo disableremoteplayback. Questo è un limite concreto della gestione del flag, non la prova della causa dell’errore 4 del sito.
+
+Dopo l’attivazione esplicita, la 1.4.3 osserva anche quell’attributo e tenta fino a 3 ripristini per ciascun video nello stesso documento. Poi smette di riscriverlo: niente ciclo infinito contro il sito. Restano esclusi gli elementi già associati a MediaStream; nessun src, token o chiave è letto o cambiato, nessun play/load/reload è invocato. La navigazione a un nuovo documento disattiva il recupero; nessuna applicazione automatica su nuove pagine o flussi Face Scan.
+
+Il rapporto conserva separatamente l’esito dell’ultimo comando nativo, anche quando il log circolare lo ha perso, e indica se il recupero è presente nel documento corrente, quanti ripristini ha fatto e se ha raggiunto il limite. Non attribuisce più l’assenza del log alla mancata pressione del comando. Gli stati JS restano indicativi. Il sito reale e l’effettiva risoluzione dello streaming richiedono verifica su iPhone.
