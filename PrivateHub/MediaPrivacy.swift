@@ -25,24 +25,92 @@ import MediaPlayer
     }
 }
 
+@MainActor private final class PrivacyCurtainViewController: UIViewController {
+    private let unlockButton = UIButton(type: .system)
+    var unlockAction: (() -> Void)?
+
+    override func loadView() {
+        view = UIView()
+        view.backgroundColor = UIColor(white: 0.10, alpha: 1)
+        let label = UILabel(); label.text = "phplus"; label.textColor = .secondaryLabel
+        label.textAlignment = .center; label.translatesAutoresizingMaskIntoConstraints = false
+        unlockButton.setTitle("Sblocca con Face ID / codice", for: .normal)
+        unlockButton.setTitleColor(.label, for: .normal)
+        unlockButton.translatesAutoresizingMaskIntoConstraints = false
+        unlockButton.addTarget(self, action: #selector(unlockRequested), for: .touchUpInside)
+        view.addSubview(label); view.addSubview(unlockButton)
+        NSLayoutConstraint.activate([
+            label.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            unlockButton.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            unlockButton.topAnchor.constraint(equalTo: label.bottomAnchor, constant: 28)
+        ])
+    }
+
+    func setLocked(_ locked: Bool, action: (() -> Void)?) {
+        unlockAction = action
+        unlockButton.isHidden = !locked
+        view.isUserInteractionEnabled = locked
+    }
+    @objc private func unlockRequested() { unlockAction?() }
+}
+
 @MainActor final class PrivacyCurtain {
     private(set) var curtains: [ObjectIdentifier: UIWindow] = [:]
+    private(set) var requiresUnlock = false
+    private var unlockAction: (() -> Void)?
+
     func hide(in scene: UIWindowScene) {
         let key = ObjectIdentifier(scene)
-        if let existing = curtains[key] { existing.isHidden = false; return }
+        if let existing = curtains[key] {
+            existing.frame = scene.coordinateSpace.bounds
+            configure(existing)
+            existing.isHidden = false
+            return
+        }
         let window = UIWindow(windowScene: scene)
         window.frame = scene.coordinateSpace.bounds
         window.windowLevel = .alert + 1
-        let controller = UIViewController()
-        controller.view.backgroundColor = UIColor(white: 0.10, alpha: 1)
-        let label = UILabel(); label.text = "phplus"; label.textColor = .secondaryLabel
-        label.textAlignment = .center; label.translatesAutoresizingMaskIntoConstraints = false
-        controller.view.addSubview(label)
-        NSLayoutConstraint.activate([label.centerXAnchor.constraint(equalTo: controller.view.centerXAnchor), label.centerYAnchor.constraint(equalTo: controller.view.centerYAnchor)])
-        window.rootViewController = controller
-        window.isUserInteractionEnabled = false
+        window.rootViewController = PrivacyCurtainViewController()
+        configure(window)
         window.isHidden = false
         curtains[key] = window
     }
-    func reveal(in scene: UIWindowScene) { curtains.removeValue(forKey: ObjectIdentifier(scene))?.isHidden = true }
+
+    func lock(unlockAction: @escaping () -> Void) {
+        requiresUnlock = true
+        self.unlockAction = unlockAction
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) { hide(in: scene) }
+    }
+
+    func didActivate(in scene: UIWindowScene) {
+        if requiresUnlock { hide(in: scene) } else { reveal(in: scene) }
+    }
+
+    func unlock() {
+        requiresUnlock = false
+        unlockAction = nil
+        let windows = curtains
+        for (key, window) in windows {
+            if window.windowScene?.activationState == .foregroundActive {
+                window.isHidden = true
+                curtains.removeValue(forKey: key)
+            } else {
+                // Keep the neutral snapshot cover while inactive/background, even
+                // when authentication is disabled. didActivate performs the reveal.
+                configure(window)
+                window.isHidden = false
+            }
+        }
+    }
+
+    func reveal(in scene: UIWindowScene) {
+        guard !requiresUnlock else { hide(in: scene); return }
+        curtains.removeValue(forKey: ObjectIdentifier(scene))?.isHidden = true
+    }
+
+    private func configure(_ window: UIWindow) {
+        window.isUserInteractionEnabled = requiresUnlock
+        (window.rootViewController as? PrivacyCurtainViewController)?.setLocked(requiresUnlock, action: unlockAction)
+    }
 }

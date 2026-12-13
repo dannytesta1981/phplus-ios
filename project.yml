@@ -5,8 +5,8 @@ options:
     iOS: '17.0'
 settings:
   base:
-    MARKETING_VERSION: '2.0'
-    CURRENT_PROJECT_VERSION: '18'
+    MARKETING_VERSION: '2.0.1'
+    CURRENT_PROJECT_VERSION: '19'
     ARCHS: arm64
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1'

@@ -96,6 +96,32 @@ import SwiftUI
         XCTAssertTrue(curtain.curtains.isEmpty)
         // Checks the UIKit covering window; not a capture of the real iOS app switcher.
     }
+    func testLockedCurtainBlocksSafariSceneUntilExplicitUnlock() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let curtain = PrivacyCurtain()
+        var unlockRequests = 0
+        curtain.lock { unlockRequests += 1 }
+        defer { curtain.unlock() }
+        let cover = try XCTUnwrap(curtain.curtains[ObjectIdentifier(scene)])
+        XCTAssertTrue(curtain.requiresUnlock)
+        XCTAssertFalse(cover.isHidden)
+        XCTAssertTrue(cover.isUserInteractionEnabled)
+        cover.frame = .zero // Simulate stale geometry before a scene activation.
+        curtain.didActivate(in: scene)
+        XCTAssertTrue(cover === curtain.curtains[ObjectIdentifier(scene)])
+        XCTAssertFalse(cover.isHidden)
+        XCTAssertEqual(cover.frame, scene.coordinateSpace.bounds)
+        let button = try XCTUnwrap(cover.rootViewController?.view.subviews.compactMap { $0 as? UIButton }.first)
+        XCTAssertFalse(button.isHidden)
+        button.sendActions(for: .touchUpInside)
+        XCTAssertEqual(unlockRequests, 1)
+        curtain.unlock()
+        curtain.didActivate(in: scene)
+        XCTAssertNil(curtain.curtains[ObjectIdentifier(scene)])
+        XCTAssertFalse(curtain.requiresUnlock)
+        // UIKit scene coverage and hit handling only; real Face ID and app-switcher pixels need an iPhone.
+    }
+
     func testMediaPrivacySuspendsAndRetainsTheExistingBrowser() {
         let state = WebState()
         let entry = URL(string: "https://portal.invalid/dashboard")!
@@ -131,7 +157,7 @@ import SwiftUI
         XCTAssertFalse(browser.active,"No automatic opening on foreground")
     }
 
-    func testRealIntegratedSafariModalPlaysControlledVideoAndClosesBeforeLock() async throws {
+    func testRealIntegratedSafariRetainsBackgroundPageAndSeparatesUserClose() async throws {
         for _ in 0..<200 {
             if UIApplication.shared.applicationState == .active { break }
             try await Task.sleep(nanoseconds:100_000_000)
@@ -186,28 +212,37 @@ import SwiftUI
             try await Task.sleep(nanoseconds:100_000_000)
         }
         XCTAssertEqual(browser.initialLoadSucceeded,true)
-        let curtain=PrivacyCurtain();curtain.hide(in:scene)
-        let cover=try XCTUnwrap(curtain.curtains[ObjectIdentifier(scene)])
-        XCTAssertFalse(cover.isHidden);XCTAssertEqual(cover.frame,scene.coordinateSpace.bounds)
-        XCTAssertEqual(cover.rootViewController?.view.backgroundColor?.cgColor.alpha,1)
+        let curtain=PrivacyCurtain();curtain.lock {}
+        MediaPrivacyHub.shared.suspendAll() // Background path: retain, never dismiss.
         state.setAuthorization(false) // Same production hook used by the Face ID lock.
-        XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
-        curtain.reveal(in:scene)
+        XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === safari)
+        XCTAssertTrue(root.presentedViewController === safari)
+        curtain.didActivate(in:scene)
+        let cover=try XCTUnwrap(curtain.curtains[ObjectIdentifier(scene)])
+        XCTAssertFalse(cover.isHidden);XCTAssertTrue(cover.isUserInteractionEnabled)
+        XCTAssertEqual(cover.frame,scene.coordinateSpace.bounds)
+        XCTAssertEqual(cover.rootViewController?.view.backgroundColor?.cgColor.alpha,1)
         state.setAuthorization(true)
-        for _ in 0..<100 {
-            if root.presentedViewController == nil && host.window != nil {break}
-            try await Task.sleep(nanoseconds:50_000_000)
-        }
-        XCTAssertNil(root.presentedViewController)
+        curtain.unlock();curtain.didActivate(in:scene)
+        XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === safari)
+        XCTAssertTrue(root.presentedViewController === safari,"Background/unlock must not dismiss or recreate Safari")
         host.layoutIfNeeded()
         XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
         XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)
         let kept=try await view.evaluateJavaScript("sameDocument==='kept' && document.cookie.includes('system_keep=ok') && localStorage.getItem('system_keep')==='ok'") as? Bool
         XCTAssertEqual(kept,true)
         XCTAssertTrue(state.view === view);XCTAssertEqual(state.creationCount,1);XCTAssertEqual(state.initialLoadCount,1)
+        browser.safariViewControllerDidFinish(safari) // Explicit Done is the path that destroys this controller.
+        XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        for _ in 0..<100 {
+            if root.presentedViewController == nil && browser.presentationAnchor?.viewIfLoaded?.window != nil {break}
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
         browser.open(portal:URL(string:"https://localhost:8843/system-browser-preview"),authorized:true)
         XCTAssertTrue(browser.active)
         let second=try XCTUnwrap(browser.controller)
+        XCTAssertFalse(second === safari,"A voluntary close followed by an explicit opening must create a new controller")
         var retained=false
         let persistenceDeadline=Date().addingTimeInterval(20)
         while Date()<persistenceDeadline {
@@ -225,9 +260,13 @@ import SwiftUI
         XCTAssertNil(root.presentedViewController,"UIKit must finish dismissal before a fresh user opening")
         browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
         XCTAssertTrue(browser.active)
-        MediaPrivacyHub.shared.suspendAll() // Background path: do not reopen/resume Safari.
+        let third=try XCTUnwrap(browser.controller)
+        MediaPrivacyHub.shared.suspendAll() // Background path: same modal, no homepage navigation.
+        XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === third)
+        XCTAssertTrue(root.presentedViewController === third)
+        browser.resumeMediaIfAllowed();XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === third)
+        browser.closeByUser()
         XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
-        browser.resumeMediaIfAllowed();XCTAssertFalse(browser.active)
         host.layoutIfNeeded()
         XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
         XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)

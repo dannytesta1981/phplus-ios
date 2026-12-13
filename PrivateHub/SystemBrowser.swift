@@ -173,8 +173,11 @@ struct AgeKeyBrowserHelp: View {
             if resumeOriginal && UIApplication.shared.applicationState == .active { MediaPrivacyHub.shared.resumeVisible() }
         }
     }
-    func suspendCapture() { closeForPrivacy() }
-    func resumeMediaIfAllowed() {} // Never reopen the system browser automatically.
+    func suspendCapture() {
+        // Background is not Safari dismissal. Keep the same visible modal and its
+        // opaque web session; the scene-level UIKit curtain blocks access until unlock.
+    }
+    func resumeMediaIfAllowed() {} // Never reopen Safari or navigate to the homepage.
     func safariViewControllerDidFinish(_ controller: SFSafariViewController) {
         guard self.controller === controller else { return }
         closeByUser()
@@ -220,7 +223,8 @@ struct IntegratedBrowserHelp: View {
                 }
                 Section("Privacy e Face ID") {
                     Text("È Safari standard, non navigazione incognito. iOS gestisce i suoi dati, separati dalla WebView; i comandi cache e cookie di phplus non li cancellano.")
-                    Text("Per proteggere il ritorno con Face ID, il browser viene chiuso quando phplus passa in background o viene bloccata. L’anteprima resta neutra. phplus non può leggere la pagina corrente di Safari: dopo lo sblocco si può riaprire soltanto l’ingresso configurato.")
+                    Text("Durante i normali passaggi in background la stessa istanza di Safari resta presentata finché il processo è attivo. Una finestra UIKit opaca copre l’intera scena e resta interattiva fino allo sblocco Face ID/codice; la protezione effettiva dell’anteprima nello switcher richiede verifica su iPhone.")
+                    Text("Chiudi nel browser termina volontariamente il controller. Dopo la terminazione del processo phplus crea una nuova istanza soltanto quando riapri il portale: login e cookie possono sopravvivere se conservati da iOS e dal servizio, ma la pagina precedente non viene letta o ripristinata da phplus.")
                     Text("Il pulsante Safari fornito da iOS può aprire il browser esterno in modalità normale: le sue schede non sono protette dal Face ID di phplus e phplus non può imporre l’incognito.")
                     Text("Controlli multimediali, PiP e AirPlay appartengono a iOS. La loro assenza nella Dynamic Island o fuori dall’app non è garantita. La sessione privata di phplus rimane disponibile nella WebView.")
                 }

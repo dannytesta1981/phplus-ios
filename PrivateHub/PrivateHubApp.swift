@@ -9,7 +9,7 @@ struct phplusApp: App {
     @StateObject private var security = SecurityController()
     var body: some Scene {
         WindowGroup {
-            RootView().environmentObject(security)
+            RootView(curtain: privacy.curtain).environmentObject(security)
         }
     }
 }
@@ -26,7 +26,7 @@ struct phplusApp: App {
         if let scene = notification.object as? UIWindowScene { curtain.hide(in: scene) }
     }
     @objc private func showContent(_ notification: Notification) {
-        if let scene = notification.object as? UIWindowScene { curtain.reveal(in: scene) }
+        if let scene = notification.object as? UIWindowScene { curtain.didActivate(in: scene) }
         MediaPrivacyHub.shared.resumeVisible()
     }
     @objc private func backgrounded() { MediaPrivacyHub.shared.suspendAll() }
@@ -181,6 +181,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
 }
 
 struct RootView: View {
+    let curtain: PrivacyCurtain
     @EnvironmentObject private var security: SecurityController
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = PortalStore()
@@ -261,10 +262,11 @@ struct RootView: View {
                 restored = true
             }
             store.setAuthorization(security.unlocked)
+            synchronizePrivacy()
             if scenePhase == .active { security.becameActive() }
         }
         .onChange(of: security.unlocked) { _, unlocked in
-            if !unlocked { integratedBrowser.closeForPrivacy() }
+            synchronizePrivacy()
             store.setAuthorization(unlocked)
         }
         .onChange(of: selected) { _, portal in store.activate(portal?.id) }
@@ -273,10 +275,14 @@ struct RootView: View {
                 // Keep the selected portal and the same WKWebView hierarchy alive.
                 // Dismiss sheets so no configuration screen bypasses the lock overlay.
                 editing = nil; settings = false
-                integratedBrowser.closeForPrivacy()
-                security.backgrounded(); store.setAuthorization(security.unlocked); store.backgrounded()
+                security.backgrounded(); synchronizePrivacy(); store.setAuthorization(security.unlocked); store.backgrounded()
             } else if phase == .active { security.becameActive(); store.setAuthorization(security.unlocked) }
         }
+    }
+
+    private func synchronizePrivacy() {
+        if security.unlocked { curtain.unlock() }
+        else { curtain.lock { [weak security] in security?.unlock() } }
     }
 
     private func open(_ portal: Portal) {
@@ -386,7 +392,7 @@ struct PortalEditor: View {
                         Text("Il browser scelto deve essere installato e supportare il proprio schema pubblico. La scelta vale solo per questo portale e non cambia il browser predefinito di iOS. Login, cronologia e anteprime esterne non sono protetti dal Face ID di phplus.")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else if portal.openingMode == .safariIntegrated {
-                        Text("Apre Safari integrato in una sessione normale, separata dalla WKWebView. Cookie e credenziali non vengono copiati; la persistenza dipende da iOS e dal servizio. Safari si chiude quando phplus va in background o viene bloccata.")
+                        Text("Apre Safari integrato in una sessione normale, separata dalla WKWebView. Cookie e credenziali non vengono copiati; la persistenza dipende da iOS e dal servizio. In background la stessa istanza resta presentata finché il processo è attivo, protetta dalla copertura fino allo sblocco. Dopo la terminazione del processo serve una nuova apertura esplicita.")
                             .font(.footnote).foregroundStyle(.secondary)
                     } else {
                         Text("Usa la WKWebView persistente attuale, con login e dati WebKit conservati. Il Browser pulito globale resta disponibile nelle Impostazioni.")
@@ -609,7 +615,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 2.0 (18) — rapporto streaming senza indirizzi\n" +
+        "phplus 2.0.1 (19) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -638,7 +644,6 @@ struct PortalEditor: View {
     private(set) var initialLoadCount = 0
     private(set) var creationCount = 0
     func setAuthorization(_ allowed: Bool) {
-        if !allowed { integratedBrowser.closeForPrivacy() }
         authorized = allowed
         if allowed { loadInitialIfNeeded(); retainedCoordinator?.resumeMediaIfAllowed() }
         else { retainedCoordinator?.suspendCapture(reason: "Blocco di sicurezza") }
@@ -854,8 +859,8 @@ struct PortalBrowser: View {
                 }
             }
         }
-        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; streamingTestPresented = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false; integrated.closeForPrivacy() } }
-        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; streamingTestPresented = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false; integrated.closeForPrivacy() } }
+        .onChange(of: scenePhase) { _, phase in if phase == .background { diagnostics = false; streamingTestPresented = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false } }
+        .onChange(of: security.unlocked) { _, unlocked in if !unlocked { diagnostics = false; streamingTestPresented = false; websiteData = false; startSystemBrowser = false; ageKey = false; confirmVideoProfile = false; integratedHelp = false; startIntegrated = false } }
         .background(BrowserNavigationGestureScope().frame(width: 0, height: 0).allowsHitTesting(false).accessibilityHidden(true))
         .background(IntegratedBrowserAnchor(browser: integrated).frame(width: 0, height: 0).allowsHitTesting(false))
         .navigationTitle(state.streamingTest.isActive ? "● Test attivo · phplus" : (state.isPrivate ? "Privata · " + portal.title : portal.title))
@@ -941,7 +946,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 2.0")
+                .navigationTitle("Diagnostica video 2.0.1")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

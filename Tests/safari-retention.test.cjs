@@ -1,0 +1,51 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const app = fs.readFileSync('PrivateHub/PrivateHubApp.swift', 'utf8');
+const system = fs.readFileSync('PrivateHub/SystemBrowser.swift', 'utf8');
+const privacy = fs.readFileSync('PrivateHub/MediaPrivacy.swift', 'utf8');
+const workflow = fs.readFileSync('.github/workflows/build.yml', 'utf8');
+const project = fs.readFileSync('project.yml', 'utf8');
+
+const root = app.split('struct RootView: View {')[1].split('struct SecuritySettings: View {')[0];
+const portal = app.split('struct PortalBrowser: View {')[1].split('@MainActor final class BrowserHost')[0];
+const webState = app.split('@MainActor final class WebState: ObservableObject {')[1].split('struct PortalBrowser: View {')[0];
+const authorization = webState.split('func setAuthorization(_ allowed: Bool) {')[1].split('func loadInitialIfNeeded()')[0];
+assert(!root.includes('integratedBrowser.closeForPrivacy()'));
+assert(!portal.includes('integrated.closeForPrivacy()'));
+assert(!authorization.includes('integratedBrowser.closeForPrivacy()'));
+assert(!app.includes('Safari si chiude quando phplus va in background o viene bloccata.'));
+assert(root.includes('security.backgrounded(); synchronizePrivacy();'));
+assert(root.includes('curtain.lock { [weak security] in security?.unlock() }'));
+assert(root.includes('if security.unlocked { curtain.unlock() }'));
+
+const suspension = system.split('func suspendCapture() {')[1].split('func resumeMediaIfAllowed()')[0];
+assert(!suspension.includes('close'));
+assert(!/dismiss\s*\(/.test(suspension));
+assert(!suspension.includes('controller = nil'));
+assert(!suspension.includes('active = false'));
+assert(system.includes('func closeByUser() { close(resumeOriginal: true) }'));
+assert(system.includes('safariViewControllerDidFinish'));
+assert(system.includes('closeForPrivacy()'), 'Presentation failure and owner disposal retain an explicit destruction path');
+assert(app.includes('integratedBrowser.closeForPrivacy()'), 'WebState disposal must still release its owned Safari controller');
+
+assert(privacy.includes('func lock(unlockAction: @escaping () -> Void)'));
+assert(privacy.includes('func didActivate(in scene: UIWindowScene)'));
+assert(privacy.includes('if requiresUnlock { hide(in: scene) } else { reveal(in: scene) }'));
+assert(privacy.includes('guard !requiresUnlock else { hide(in: scene); return }'));
+assert(privacy.includes('window.isUserInteractionEnabled = requiresUnlock'));
+assert(privacy.includes('unlockButton.addTarget'));
+assert(privacy.includes('activationState == .foregroundActive'));
+assert(privacy.includes('window.windowLevel = .alert + 1'));
+assert(!privacy.includes('SFSafariViewController'));
+assert(!privacy.includes('WKWebsiteDataStore'));
+assert(!privacy.includes('HTTPCookie'));
+
+assert(project.includes("MARKETING_VERSION: '2.0.1'"));
+assert(project.includes("CURRENT_PROJECT_VERSION: '19'"));
+assert(project.includes('PRODUCT_BUNDLE_IDENTIFIER: com.phplus.app'));
+assert(workflow.includes('node Tests/safari-retention.test.cjs'));
+assert(workflow.includes('phplus-2.0.1-unsigned.ipa'));
+assert(workflow.includes('PHPLUS-2.0.1-REPORT.md'));
+console.log('Safari retention: no background/authorization dismissal; voluntary close and owner disposal remain distinct: PASS');
+console.log('Privacy gate: opaque interactive UIKit scene curtain survives activation while locked and reveals only after active unlock: PASS');
+console.log('Delivery: phplus 2.0.1 build 19, unchanged bundle and macOS workflow: PASS');

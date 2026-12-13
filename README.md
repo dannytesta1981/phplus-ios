@@ -1,4 +1,31 @@
-# phplus 2.0 (18) — Modalità browser per ciascun portale
+# phplus 2.0.1 (19) — Conservazione di Safari integrato
+
+La 2.0.1 parte dalla 2.0 build 18 senza ricostruire il progetto. Corregge il ciclo di vita di **Safari integrato**: i normali passaggi in background e il blocco Face ID/codice non distruggono più il `SFSafariViewController`. Finché il processo resta attivo, la stessa istanza resta presentata con pagina e sessione; il ritorno non apre la homepage e non crea automaticamente un nuovo controller.
+
+## Separazione fra sospensione, privacy e chiusura
+
+- **Background e blocco:** una finestra UIKit opaca nella stessa `UIWindowScene`, a livello `.alert + 1`, copre anche il Safari modale. Mentre è richiesto lo sblocco resta visibile e interattiva, con il comando **Sblocca con Face ID / codice** per ritentare dopo un annullamento o un errore. Viene rimossa soltanto quando la scena è attiva e l’autenticazione è completata.
+- **Chiusura volontaria:** il comando **Chiudi** di Safari continua a passare da `safariViewControllerDidFinish` e rilascia il controller. Una successiva apertura esplicita crea una nuova istanza.
+- **Distruzione del proprietario:** `WebState.dispose()` continua a rilasciare il Safari posseduto; anche una presentazione UIKit fallita effettua cleanup.
+- **Terminazione del processo:** non esiste un handler che conservi oggetti in memoria oltre il processo. Alla riapertura phplus non ripristina automaticamente la pagina precedente: una nuova apertura parte dall’ingresso configurato. La sopravvivenza del login dipende dai dati conservati da iOS e dal servizio.
+
+Non cercare di copiare cookie o token da Safari, perché non esistono API pubbliche per farlo. Conservare il controller in memoria **non** risolve da solo la persistenza dopo la terminazione del processo. Non vengono cancellati cookie o dati web.
+
+L’effettiva protezione dei pixel dell’anteprima nello switcher iOS, il comportamento Face ID reale e i test A/B richiedono un iPhone. La copertura SwiftUI del `RootView`, da sola, non sarebbe sufficiente sopra un controller UIKit modale; per questo la protezione è applicata a livello di scena.
+
+## Invarianti e verifica
+
+Restano invariati bundle `com.phplus.app`, Face ID, impostazioni, tre portali, compatibilità predisposta per Feather, riproduzione video e swipe delle WKWebView. Non sono stati introdotti browser alternativi, nuove diagnostiche, modifiche HLS o altre funzionalità sperimentali. `BrowserNavigationGestures.swift`, `CleanBrowser.swift`, `MediaDiagnostics.swift` e `media-diagnostics.js` non presentano diff rispetto alla 2.0.
+
+Le nove suite statiche/JavaScript passano localmente. Sono predisposti XCTest su simulatore per identità dello stesso Safari attraverso background/blocco, copertura UIKit interattiva, chiusura volontaria e cookie/localStorage sintetici fra nuove istanze. Questi test non equivalgono al login reale dopo terminazione del processo.
+
+In questo ambiente non sono disponibili Xcode/simulatori iOS: XCTest, compilazione ARM64, firma Feather, Test A e Test B su iPhone non sono dichiarati eseguiti o superati. Nessuna IPA è stata generata qui. La mappa completa delle chiusure e le procedure di accettazione sono in `PHPLUS-2.0.1-REPORT.md`.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
+# Cronologia — phplus 2.0 (18) — Modalità browser per ciascun portale
+
+> Nota storica: questa sezione descrive la build 18. La chiusura di Safari integrato in background/blocco qui documentata è stata sostituita dalla conservazione introdotta nella 2.0.1.
 
 La 2.0 aggiunge **Impostazioni del portale → Modalità di apertura**, senza modificare player, diagnostica HLS, gesture o layout della 1.8.1. Ogni portale conserva la propria scelta in `portals.json`; i file delle versioni precedenti vengono letti con **Browser phplus** come default e non richiedono cancellazione o migrazione dei dati web.
 
