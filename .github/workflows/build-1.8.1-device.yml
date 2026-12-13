@@ -1,0 +1,75 @@
+name: Build phplus 1.8.1 device IPA (known test failures)
+on:
+  push:
+    branches: [build/phplus-1.8.1-device]
+permissions:
+  contents: read
+jobs:
+  device-build-with-known-test-failures:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Record known test failures
+        run: |
+          mkdir -p dist
+          printf '%s\n' 'TESTS NOT ALL PASSED: 49 passed, 5 failed and one crashed during popup handler registration. Cold-start reader was not executed.' 'App sources unchanged from supplied phplus 1.8.1 ZIP. Main commit: 99739a186287c81a42261740accad6d99f60ef9c.' 'This job compiles and packages the same production sources; it does not establish passing tests.' 'Test evidence: https://github.com/dannytesta1981/phplus-ios/actions/runs/49109165071' 'Physical iPhone streaming, Face ID, camera and upgrade persistence: NOT TESTED.' > dist/test-status.txt
+      - name: Build iPhone ARM64
+        run: |
+          set -o pipefail
+          xcodebuild -project phplus.xcodeproj -scheme phplus -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tee build.log
+      - name: Package and verify
+        run: |
+          mkdir -p dist/Payload
+          cp -R build/Build/Products/Release-iphoneos/phplus.app dist/Payload/
+          APP=dist/Payload/phplus.app
+          test "$(lipo -archs "$APP/phplus")" = arm64
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" = 1.8.1
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")" = 17
+          test "$(/usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:0' "$APP/Info.plist")" = 1
+          if /usr/libexec/PlistBuddy -c 'Print :UIDeviceFamily:1' "$APP/Info.plist" 2>/dev/null; then exit 1; fi
+          /usr/libexec/PlistBuddy -c 'Print :NSFaceIDUsageDescription' "$APP/Info.plist"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSCameraUsageDescription' "$APP/Info.plist")"
+          test -n "$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$APP/Info.plist")"
+          test -s "$APP/media-diagnostics.js"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :NSSupportsLiveActivities' "$APP/Info.plist")" = false
+          if /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$APP/Info.plist"; then exit 1; fi
+          strings "$APP/phplus" > dist/binary-strings.txt
+          grep -q 'requestMediaCapturePermissionForOrigin:initiatedByFrame:type:decisionHandler:' dist/binary-strings.txt
+          grep -q 'setAllowsPictureInPictureMediaPlayback:' dist/binary-strings.txt
+          grep -q 'setMediaTypesRequiringUserActionForPlayback:' dist/binary-strings.txt
+          grep -q 'setCustomUserAgent:' dist/binary-strings.txt
+          grep -q 'setIsInspectable:' dist/binary-strings.txt
+          grep -q 'SFSafariViewController' dist/binary-strings.txt
+          xcrun vtool -show-build "$APP/phplus" | tee dist/verification.txt
+          grep -q 'platform IOS' dist/verification.txt
+          cd dist
+          zip -qry phplus-1.8.1-unsigned.ipa Payload
+          unzip -t phplus-1.8.1-unsigned.ipa
+          shasum -a 256 phplus-1.8.1-unsigned.ipa > SHA256SUMS.txt
+          cd ..
+          cp PHPLUS-1.8.1-REPORT.md dist/PHPLUS-1.8.1-REPORT.md
+          zip -qry dist/phplus-1.8.1-source.zip PrivateHub phplus.xcodeproj project.yml README.md PHPLUS-1.7-AUDIT.md PHPLUS-1.8-REPORT.md PHPLUS-1.8.1-REPORT.md REGRESSIONS-1.3.2.md .github Tests
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phplus-1.8.1
+          path: |
+            dist/phplus-1.8.1-unsigned.ipa
+            dist/phplus-1.8.1-source.zip
+            dist/test-status.txt
+            dist/PHPLUS-1.8.1-REPORT.md
+            dist/verification.txt
+            dist/SHA256SUMS.txt
+            dist/simulator-runtime.txt
+            dist/test-scope.txt
+            tests-build.log
+            activation.log
+            background-transition.log
+            fixture.log
+            tests-write.log
+            tests-read.log
+            lifecycle.xcresult
+            persistence.xcresult
