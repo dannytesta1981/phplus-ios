@@ -23,6 +23,8 @@ jobs:
           xcodebuild -project phplus.xcodeproj -scheme phplus -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build ARCHS=arm64 CODE_SIGNING_ALLOWED=NO build | tee build.log
       - name: Package and verify
         run: |
+          set -x
+          grep -n inspectable "$(xcrun --show-sdk-path -sdk iphoneos)/System/Library/Frameworks/WebKit.framework/Headers/WKWebView.h"
           mkdir -p dist/Payload
           cp -R build/Build/Products/Release-iphoneos/phplus.app dist/Payload/
           APP=dist/Payload/phplus.app
@@ -42,7 +44,7 @@ jobs:
           grep -q 'setAllowsPictureInPictureMediaPlayback:' dist/binary-strings.txt
           grep -q 'setMediaTypesRequiringUserActionForPlayback:' dist/binary-strings.txt
           grep -q 'setCustomUserAgent:' dist/binary-strings.txt
-          grep -q 'setIsInspectable:' dist/binary-strings.txt
+          grep -q 'setInspectable:' dist/binary-strings.txt
           grep -q 'SFSafariViewController' dist/binary-strings.txt
           xcrun vtool -show-build "$APP/phplus" | tee dist/verification.txt
           grep -q 'platform IOS' dist/verification.txt
