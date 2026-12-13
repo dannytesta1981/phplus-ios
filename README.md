@@ -1,3 +1,31 @@
+# phplus 2.0 (18) — Modalità browser per ciascun portale
+
+La 2.0 aggiunge **Impostazioni del portale → Modalità di apertura**, senza modificare player, diagnostica HLS, gesture o layout della 1.8.1. Ogni portale conserva la propria scelta in `portals.json`; i file delle versioni precedenti vengono letti con **Browser phplus** come default e non richiedono cancellazione o migrazione dei dati web.
+
+## Modalità disponibili
+
+- **Browser phplus:** percorso esistente con `WKWebsiteDataStore.default()`, login e cookie WebKit persistenti, Face Scan, popup, fullscreen e privacy in background. Il Browser pulito globale resta disponibile e condivide lo stesso archivio WebKit persistente.
+- **Safari integrato:** apre direttamente un vero `SFSafariViewController` modale a schermo intero. Non è una WKWebView rinominata e non riceve script o modifiche del player. Usa una sessione normale, non privata. phplus non legge pagina, cookie, credenziali o cronologia e non presume condivisione con la WKWebView. Safari viene chiuso al blocco/background e non viene riaperto automaticamente.
+- **Browser esterno:** apre soltanto l’ingresso HTTPS configurato nel browser predefinito di iOS oppure, se installato e compatibile, in Chrome, Firefox o Microsoft Edge tramite i rispettivi schemi URL. Non esiste fallback silenzioso a un altro browser. La scelta è specifica del portale e non cambia il default di sistema.
+
+Cambiare soltanto modalità non distrugge la WebView conservata e non elimina dati. Safari integrato e le app esterne non vengono mai aperti automaticamente al cold start: serve un nuovo tocco sul portale. Il Face ID di phplus non protegge schede, cronologia o anteprime dei browser esterni.
+
+Login, verifica dell’età, AgeKey e Face Scan possono essere riutilizzati soltanto quando il browser e il servizio lo consentono. Una sessione privata `WKWebsiteDataStore.nonPersistent()` resta temporanea; phplus non può forzare la modalità privata di Safari o di un browser esterno e non copia cookie/token fra contesti.
+
+## Motori alternativi e streaming
+
+Non viene incorporato Chromium, Gecko o un altro motore. Nell’UE Apple richiede entitlement autorizzati, requisiti funzionali/privacy/sicurezza e una distribuzione compatibile; in questo progetto non sono disponibili né un motore reale integrabile né entitlement/profili che ne dimostrino la firmabilità tramite Feather. Una WKWebView non viene presentata come motore differente.
+
+Non è stato introdotto alcun fallback HLS, proxy, estrazione di stream, cambio automatico di User-Agent o intervento DRM. `BrowserNavigationGestures.swift`, `CleanBrowser.swift`, `MediaDiagnostics.swift` e `media-diagnostics.js` sono invariati rispetto alla 1.8.1. Lo streaming del servizio reale non è dichiarato risolto.
+
+## Verifica e consegna
+
+Le otto suite statiche/JavaScript passano nell’ambiente locale. Sono predisposti test XCTest per migrazione e persistenza delle preferenze, trasformazione degli URL esterni, Safari modale, conservazione della WebView e riutilizzo di cookie/localStorage di un sito sintetico fra due aperture Safari. La pipeline macOS richiede questi test prima della compilazione ARM64.
+
+Qui non sono disponibili Xcode/simulatori iOS: XCTest, build dispositivo e IPA non sono rivendicati come eseguiti. Dettagli, fonti, limiti e procedura di accettazione sul servizio reale sono in `PHPLUS-2.0-REPORT.md`.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
 # phplus 1.8.1 (17) — Diagnosi della sorgente su evidenze reali
 
 La 1.8.1 parte dal rapporto 1.8 acquisito su iPhone con iOS 27.3. La sequenza mostra otto cicli di sostituzione/selezione della sorgente, `play()`, `waiting`, `loadstart`, rifiuto `NotSupportedError` ed errore media 4 prima di metadati, `canplay`, `playing` o avanzamento. Il primo errore non è preceduto da `pauseAllMediaPlayback` o `closeAllMediaPresentations` dell’app. Questi dati escludono il solo gesto/autoplay, un overlay HTML o un comando nativo come spiegazione sufficiente, ma **non identificano ancora MIME, codec, percorso MSE/MMS/HLS, risposta media o DRM effettivo**.

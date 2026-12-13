@@ -80,7 +80,7 @@ struct StreamingTestEvent {
 
     var report: String {
         var lines = [
-            "phplus 1.8.1 (17) — test streaming senza indirizzi",
+            "phplus 2.0 (18) — test streaming senza indirizzi",
             "Modalità: " + browser.rawValue,
             "Stato registrazione: " + (isActive ? "ATTIVA" : (hasStarted ? "terminata" : "non avviata")),
             "Osservazione JavaScript/player: " + (instrumentationEnabled ? "attivata esplicitamente per questa sessione" : "disattivata"),

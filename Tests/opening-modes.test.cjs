@@ -1,0 +1,56 @@
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const app = fs.readFileSync('PrivateHub/PrivateHubApp.swift', 'utf8');
+const system = fs.readFileSync('PrivateHub/SystemBrowser.swift', 'utf8');
+const project = fs.readFileSync('project.yml', 'utf8');
+const workflow = fs.readFileSync('.github/workflows/build.yml', 'utf8');
+
+assert(app.includes('enum PortalOpeningMode: String, Codable, CaseIterable'));
+assert(app.includes('case safariIntegrated'));
+assert(app.includes('case external'));
+assert(app.includes('decodeIfPresent(PortalOpeningMode.self'));
+assert(app.includes('?? .phplus'), '1.x configurations must retain Browser phplus');
+assert(app.includes('decodeIfPresent(ExternalBrowser.self'));
+assert(app.includes('?? .systemDefault'));
+assert(app.includes('Picker("Apri con", selection: $portal.openingMode)'));
+assert(app.includes('Picker("Browser", selection: $portal.externalBrowser)'));
+const root = app.split('struct RootView: View {')[1].split('struct SecuritySettings: View {')[0];
+assert(root.includes('switch portal.openingMode'));
+assert(root.includes('integratedBrowser.open(portal:'));
+assert(root.includes('externalBrowser.open(portal:'));
+assert(root.includes('candidate?.openingMode == .phplus ? candidate : nil'), 'Cold start must not reopen Safari or external apps');
+assert(root.includes('integratedBrowser.closeForPrivacy()'), 'Root Safari mode must close on lock/background');
+assert(app.includes('if portals[index].url != portal.url'), 'Only an URL change may reset retained WebKit sessions');
+
+assert(system.includes('import SafariServices'));
+assert(system.includes('SFSafariViewController(url: url, configuration: configuration)'));
+assert(system.includes('safari.modalPresentationStyle = .fullScreen'));
+assert(system.includes('safariViewControllerDidFinish'));
+assert(system.includes('func suspendCapture() { closeForPrivacy() }'));
+assert(system.includes('case systemDefault'));
+assert(system.includes('case chrome'));
+assert(system.includes('case firefox'));
+assert(system.includes('case edge'));
+assert(system.includes('components.scheme = browser == .chrome ? "googlechromes" : "microsoft-edge-https"'));
+assert(system.includes('components.scheme = "firefox"'));
+assert(system.includes('components.host = "open-url"'));
+assert(system.includes('URLQueryItem(name: "url", value: entry.absoluteString)'));
+assert(system.includes('guard let entry = entry(url)'), 'Every external scheme must inherit the HTTPS/userinfo validation');
+assert(!system.includes('WKWebsiteDataStore'));
+assert(!system.includes('HTTPCookie'));
+assert(!system.includes('ASWebAuthenticationSession'));
+assert(!system.includes('safari://'));
+assert(!system.includes('x-safari-'));
+assert(system.includes('nessun altro browser viene avviato come fallback'));
+
+assert(project.includes("MARKETING_VERSION: '2.0'"));
+assert(project.includes("CURRENT_PROJECT_VERSION: '18'"));
+assert(project.includes("PRODUCT_BUNDLE_IDENTIFIER: com.phplus.app"));
+assert(workflow.includes('node Tests/opening-modes.test.cjs'));
+assert(workflow.includes('phplus-2.0-unsigned.ipa'));
+assert(workflow.includes('PHPLUS-2.0-REPORT.md'));
+assert(workflow.includes('SYSTEM_BROWSER_CONTROLLED_SESSION_RETAINED'));
+
+console.log('Opening modes: per-portal Codable migration, explicit routing, no automatic external cold start and preserved WebKit session on preference changes: PASS');
+console.log('Browser boundaries: public Safari modal, validated default/Chrome/Firefox/Edge URLs, no cookie/token bridge, no private Safari scheme and no silent fallback: PASS');
+console.log('Delivery: phplus 2.0 build 18, bundle com.phplus.app and macOS persistence/build workflow: PASS');

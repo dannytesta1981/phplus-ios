@@ -32,10 +32,46 @@ struct phplusApp: App {
     @objc private func backgrounded() { MediaPrivacyHub.shared.suspendAll() }
 }
 
+enum PortalOpeningMode: String, Codable, CaseIterable, Identifiable {
+    case phplus
+    case safariIntegrated
+    case external
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .phplus: "Browser phplus"
+        case .safariIntegrated: "Safari integrato"
+        case .external: "Browser esterno"
+        }
+    }
+}
+
 struct Portal: Codable, Identifiable, Equatable, Hashable {
     var id: Int
     var title: String
     var url: String
+    var openingMode: PortalOpeningMode
+    var externalBrowser: ExternalBrowser
+
+    init(id: Int, title: String, url: String, openingMode: PortalOpeningMode = .phplus, externalBrowser: ExternalBrowser = .systemDefault) {
+        self.id = id
+        self.title = title
+        self.url = url
+        self.openingMode = openingMode
+        self.externalBrowser = externalBrowser
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, title, url, openingMode, externalBrowser }
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(Int.self, forKey: .id)
+        title = try values.decode(String.self, forKey: .title)
+        url = try values.decode(String.self, forKey: .url)
+        // 1.x files contain only id/title/url. Their behavior and data stay unchanged.
+        openingMode = try values.decodeIfPresent(PortalOpeningMode.self, forKey: .openingMode) ?? .phplus
+        externalBrowser = try values.decodeIfPresent(ExternalBrowser.self, forKey: .externalBrowser) ?? .systemDefault
+    }
 }
 
 @MainActor final class PortalStore: ObservableObject {
@@ -148,10 +184,13 @@ struct RootView: View {
     @EnvironmentObject private var security: SecurityController
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = PortalStore()
+    @StateObject private var integratedBrowser = IntegratedBrowserController()
+    @StateObject private var externalBrowser = SystemBrowserController()
     @State private var selected: Portal?
     @State private var editing: Portal?
     @State private var settings = false
     @State private var restored = false
+    @State private var openingError: String?
     var body: some View {
         ZStack {
             NavigationStack {
@@ -159,9 +198,10 @@ struct RootView: View {
                     Section("Portali") {
                         ForEach(store.portals) { portal in
                             HStack {
-                                Button { if !portal.url.isEmpty { selected = portal } else { editing = portal } } label: {
+                                Button { open(portal) } label: {
                                     Label(portal.title, systemImage: "globe").foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
                                 }.buttonStyle(.borderless)
+                                    .accessibilityHint("Apertura: \(portal.openingMode.title)")
                                 Button { editing = portal } label: { Image(systemName: "pencil").foregroundStyle(.secondary) }
                                     .buttonStyle(.borderless).accessibilityLabel("Modifica \(portal.title)")
                             }
@@ -192,6 +232,7 @@ struct RootView: View {
                         PortalBrowser(portal: portal, state: store.session(for: portal))
                     }
                 }
+                .background(IntegratedBrowserAnchor(browser: integratedBrowser).frame(width: 0, height: 0).allowsHitTesting(false))
             }
             .allowsHitTesting(security.unlocked && scenePhase == .active)
             .accessibilityHidden(!security.unlocked || scenePhase != .active)
@@ -209,20 +250,50 @@ struct RootView: View {
             }
         }
         .overlay { if scenePhase != .active { Color(uiColor: .systemBackground).ignoresSafeArea() } }
+        .alert("Apertura portale", isPresented: Binding(get: { openingError != nil }, set: { if !$0 { openingError = nil } })) {
+            Button("OK") { openingError = nil }
+        } message: { Text(openingError ?? "") }
         .task {
-            if !restored { selected = store.restoredPortal; restored = true }
+            if !restored {
+                let candidate = store.restoredPortal
+                // External apps and Safari are never reopened without a new user action.
+                selected = candidate?.openingMode == .phplus ? candidate : nil
+                restored = true
+            }
             store.setAuthorization(security.unlocked)
             if scenePhase == .active { security.becameActive() }
         }
-        .onChange(of: security.unlocked) { _, unlocked in store.setAuthorization(unlocked) }
+        .onChange(of: security.unlocked) { _, unlocked in
+            if !unlocked { integratedBrowser.closeForPrivacy() }
+            store.setAuthorization(unlocked)
+        }
         .onChange(of: selected) { _, portal in store.activate(portal?.id) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
                 // Keep the selected portal and the same WKWebView hierarchy alive.
                 // Dismiss sheets so no configuration screen bypasses the lock overlay.
                 editing = nil; settings = false
+                integratedBrowser.closeForPrivacy()
                 security.backgrounded(); store.setAuthorization(security.unlocked); store.backgrounded()
             } else if phase == .active { security.becameActive(); store.setAuthorization(security.unlocked) }
+        }
+    }
+
+    private func open(_ portal: Portal) {
+        guard !portal.url.isEmpty else { editing = portal; return }
+        openingError = nil
+        switch portal.openingMode {
+        case .phplus:
+            selected = portal
+        case .safariIntegrated:
+            selected = nil; store.activate(nil)
+            integratedBrowser.open(portal: URL(string: portal.url), authorized: security.unlocked)
+            if !integratedBrowser.active { openingError = integratedBrowser.status }
+        case .external:
+            selected = nil; store.activate(nil)
+            externalBrowser.open(portal: URL(string: portal.url), browser: portal.externalBrowser) { opened in
+                if !opened { openingError = externalBrowser.status }
+            }
         }
     }
 }
@@ -304,6 +375,24 @@ struct PortalEditor: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL)
                 if invalid { Text("Inserisci un indirizzo HTTPS valido.").foregroundStyle(.red) }
+                Section("Modalità di apertura") {
+                    Picker("Apri con", selection: $portal.openingMode) {
+                        ForEach(PortalOpeningMode.allCases) { mode in Text(mode.title).tag(mode) }
+                    }
+                    if portal.openingMode == .external {
+                        Picker("Browser", selection: $portal.externalBrowser) {
+                            ForEach(ExternalBrowser.allCases) { browser in Text(browser.title).tag(browser) }
+                        }
+                        Text("Il browser scelto deve essere installato e supportare il proprio schema pubblico. La scelta vale solo per questo portale e non cambia il browser predefinito di iOS. Login, cronologia e anteprime esterne non sono protetti dal Face ID di phplus.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if portal.openingMode == .safariIntegrated {
+                        Text("Apre Safari integrato in una sessione normale, separata dalla WKWebView. Cookie e credenziali non vengono copiati; la persistenza dipende da iOS e dal servizio. Safari si chiude quando phplus va in background o viene bloccata.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else {
+                        Text("Usa la WKWebView persistente attuale, con login e dati WebKit conservati. Il Browser pulito globale resta disponibile nelle Impostazioni.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                }
                 Text("L'accesso avviene sul sito originale. Le sessioni sono conservate sul dispositivo, ma il sito può richiedere nuove verifiche.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -520,7 +609,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.8.1 (17) — rapporto streaming senza indirizzi\n" +
+        "phplus 2.0 (18) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -852,7 +941,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 1.8.1")
+                .navigationTitle("Diagnostica video 2.0")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

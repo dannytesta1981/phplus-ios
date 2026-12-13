@@ -1,14 +1,48 @@
 import SwiftUI
 import SafariServices
 
+enum ExternalBrowser: String, Codable, CaseIterable, Identifiable {
+    case systemDefault
+    case chrome
+    case firefox
+    case edge
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .systemDefault: "Predefinito di iOS"
+        case .chrome: "Google Chrome"
+        case .firefox: "Firefox"
+        case .edge: "Microsoft Edge"
+        }
+    }
+}
+
 // The configured portal, never a captured verification URL, is handed to the
-// user's actual default browser. No callback, cookie or verification result is read.
+// user's chosen browser. No callback, cookie or verification result is read.
 enum SystemBrowserPolicy {
     static func entry(_ url: URL?) -> URL? {
         guard let url = url, let c = URLComponents(url: url, resolvingAgainstBaseURL: false), c.scheme?.lowercased() == "https", let host = c.host, !host.isEmpty, c.user == nil, c.password == nil else { return nil }
         return url
     }
 
+    static func externalEntry(_ url: URL?, browser: ExternalBrowser) -> URL? {
+        guard let entry = entry(url) else { return nil }
+        switch browser {
+        case .systemDefault:
+            return entry
+        case .chrome, .edge:
+            guard var components = URLComponents(url: entry, resolvingAgainstBaseURL: false) else { return nil }
+            components.scheme = browser == .chrome ? "googlechromes" : "microsoft-edge-https"
+            return components.url
+        case .firefox:
+            var components = URLComponents()
+            components.scheme = "firefox"
+            components.host = "open-url"
+            components.queryItems = [URLQueryItem(name: "url", value: entry.absoluteString)]
+            return components.url
+        }
+    }
 }
 
 @MainActor final class SystemBrowserController: ObservableObject {
@@ -20,15 +54,23 @@ enum SystemBrowserPolicy {
         self.opener = opener ?? { url, completion in UIApplication.shared.open(url, options: [:], completionHandler: completion) }
     }
     func open(portal: URL?) {
-        guard !active else { return }
-        guard let url = SystemBrowserPolicy.entry(portal) else {
-            status = "Ingresso HTTPS non valido. Nessun browser aperto."; return
+        open(portal: portal, browser: .systemDefault)
+    }
+    func open(portal: URL?, browser: ExternalBrowser, completion: ((Bool) -> Void)? = nil) {
+        guard !active else { completion?(false); return }
+        guard let url = SystemBrowserPolicy.externalEntry(portal, browser: browser) else {
+            status = "Ingresso HTTPS non valido. Nessun browser aperto."
+            completion?(false)
+            return
         }
         active = true
         opener(url) { [weak self] opened in
             Task { @MainActor in
                 self?.active = false
-                self?.status = opened ? "Richiesta di apertura accettata da iOS. Non è un esito di verifica. Continua nel browser esterno; la WebView conserva la propria sessione separata." : "Browser esterno non aperto. La pagina in phplus è conservata; puoi riprovare o usare Face Scan."
+                self?.status = opened
+                    ? "Richiesta di apertura accettata da iOS per \(browser.title). Non è un esito di verifica o riproduzione. Continua nel browser esterno; nessun cookie o token è stato trasferito da phplus."
+                    : "\(browser.title) non aperto. Verifica che sia installato e che supporti l’apertura richiesta; nessun altro browser viene avviato come fallback."
+                completion?(opened)
             }
         }
     }

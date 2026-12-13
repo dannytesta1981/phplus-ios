@@ -30,6 +30,41 @@ import SwiftUI
         XCTAssertFalse(controller.active)
         XCTAssertTrue(controller.status?.contains("non aperto") ?? false)
     }
+    func testExternalBrowserSelectionTransformsOnlyConfiguredHTTPSPortal() async throws {
+        let entry = URL(string: "https://portal.invalid/dashboard?fixed=1")!
+        XCTAssertEqual(SystemBrowserPolicy.externalEntry(entry, browser: .systemDefault), entry)
+        XCTAssertEqual(SystemBrowserPolicy.externalEntry(entry, browser: .chrome)?.absoluteString,
+                       "googlechromes://portal.invalid/dashboard?fixed=1")
+        XCTAssertEqual(SystemBrowserPolicy.externalEntry(entry, browser: .edge)?.absoluteString,
+                       "microsoft-edge-https://portal.invalid/dashboard?fixed=1")
+        let firefox = try XCTUnwrap(SystemBrowserPolicy.externalEntry(entry, browser: .firefox))
+        let components = try XCTUnwrap(URLComponents(url: firefox, resolvingAgainstBaseURL: false))
+        XCTAssertEqual(components.scheme, "firefox")
+        XCTAssertEqual(components.host, "open-url")
+        XCTAssertEqual(components.queryItems?.first(where: { $0.name == "url" })?.value, entry.absoluteString)
+        for browser in ExternalBrowser.allCases {
+            XCTAssertNil(SystemBrowserPolicy.externalEntry(URL(string: "http://portal.invalid"), browser: browser))
+            XCTAssertNil(SystemBrowserPolicy.externalEntry(URL(string: "https://user:secret@portal.invalid"), browser: browser))
+        }
+        var received: URL?
+        let controller = SystemBrowserController { url, done in received = url; done(true) }
+        controller.open(portal: entry, browser: .chrome)
+        await Task.yield(); await Task.yield()
+        XCTAssertEqual(received?.absoluteString, "googlechromes://portal.invalid/dashboard?fixed=1")
+        XCTAssertFalse(controller.active)
+        XCTAssertTrue(controller.status?.contains("Google Chrome") == true)
+        XCTAssertFalse(controller.status?.contains("verificato") == true)
+    }
+
+    func testFailedSpecificBrowserDoesNotFallBackToAnotherApplication() async {
+        let controller = SystemBrowserController { _, done in done(false) }
+        controller.open(portal: URL(string: "https://portal.invalid"), browser: .firefox)
+        await Task.yield(); await Task.yield()
+        XCTAssertFalse(controller.active)
+        XCTAssertTrue(controller.status?.contains("Firefox non aperto") == true)
+        XCTAssertTrue(controller.status?.contains("nessun altro browser") == true)
+    }
+
     func testRecoveryDoesNotClassifyProvidersOrRestartThePortal() {
         let state = WebState(); defer { state.dispose() }
         let entry = URL(string: "https://portal.invalid/dashboard")!
@@ -170,9 +205,17 @@ import SwiftUI
         let kept=try await view.evaluateJavaScript("sameDocument==='kept' && document.cookie.includes('system_keep=ok') && localStorage.getItem('system_keep')==='ok'") as? Bool
         XCTAssertEqual(kept,true)
         XCTAssertTrue(state.view === view);XCTAssertEqual(state.creationCount,1);XCTAssertEqual(state.initialLoadCount,1)
-        browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
+        browser.open(portal:URL(string:"https://localhost:8843/system-browser-preview"),authorized:true)
         XCTAssertTrue(browser.active)
         let second=try XCTUnwrap(browser.controller)
+        var retained=false
+        let persistenceDeadline=Date().addingTimeInterval(20)
+        while Date()<persistenceDeadline {
+            if let (data,_) = try? await network.data(from:URL(string:"https://localhost:8843/system-browser-session-status")!),
+               let value=try? JSONSerialization.jsonObject(with:data) as? [String:Bool],value["retained"] == true {retained=true;break}
+            try await Task.sleep(nanoseconds:200_000_000)
+        }
+        XCTAssertTrue(retained,"A second visible Safari controller must retain the controlled normal-session cookie and localStorage")
         browser.safariViewControllerDidFinish(second) // Standard Done callback.
         XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
         for _ in 0..<100 {

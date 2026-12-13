@@ -86,6 +86,34 @@ import WebKit
         XCTAssertNil(defaults.object(forKey: "phplus.resume"))
         try? FileManager.default.removeItem(at: directory)
     }
+    func testPerPortalOpeningModePersistsAndLegacyConfigurationKeepsWebKitDefaults() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = ProtectedFiles(directory: directory)
+        let defaults = isolatedDefaults()
+        let configured = Portal(id: 1, title: "Fixture", url: fixture.absoluteString,
+                                openingMode: .external, externalBrowser: .chrome)
+        try files.write([configured], name: "portals.json")
+        let store = PortalStore(files: files, defaults: defaults)
+        XCTAssertEqual(store.portals.first?.openingMode, .external)
+        XCTAssertEqual(store.portals.first?.externalBrowser, .chrome)
+        let retained = store.session(for: configured)
+        var changed = configured
+        changed.openingMode = .safariIntegrated
+        store.update(changed)
+        XCTAssertTrue(store.session(for: changed) === retained,
+                      "Changing only the opening mode must not dispose the existing WKWebView session")
+        let reopened = PortalStore(files: files, defaults: defaults)
+        XCTAssertEqual(reopened.portals.first?.openingMode, .safariIntegrated)
+        XCTAssertEqual(reopened.portals.first?.externalBrowser, .chrome)
+        retained.dispose()
+
+        let legacyData = Data("[{\"id\":2,\"title\":\"Legacy\",\"url\":\"https://legacy.invalid\"}]".utf8)
+        let legacy = try JSONDecoder().decode([Portal].self, from: legacyData)
+        XCTAssertEqual(legacy.first?.openingMode, .phplus)
+        XCTAssertEqual(legacy.first?.externalBrowser, .systemDefault)
+    }
+
     func testSameWebViewAndSingleLoadAcrossLocksAndPortalSwitches() {
         let state = WebState(); state.entry = fixture
         let host = state.prepareHost(url: fixture); let webView = state.view

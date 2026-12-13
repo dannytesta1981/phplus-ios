@@ -7,6 +7,7 @@ import re
 import json
 class Fixture(BaseHTTPRequestHandler):
     system_video_played = False
+    system_session_retained = False
     def redirect(self, destination, code=302):
         self.send_response(code)
         self.send_header('Location',destination)
@@ -18,6 +19,17 @@ class Fixture(BaseHTTPRequestHandler):
             return self.redirect('https://localhost:8843/scan-complete',303)
         self.send_error(404)
     def do_GET(self):
+        if self.path in ['/system-browser-session-status','/system-browser-session-observed/new','/system-browser-session-observed/retained']:
+            if self.path == '/system-browser-session-observed/retained':
+                Fixture.system_session_retained = True
+                print('SYSTEM_BROWSER_CONTROLLED_SESSION_RETAINED',flush=True)
+            body=json.dumps({'retained':Fixture.system_session_retained}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type','application/json')
+            self.send_header('Cache-Control','no-store')
+            self.send_header('Content-Length',str(len(body)))
+            self.end_headers();self.wfile.write(body)
+            return
         if self.path in ['/system-browser-status','/system-browser-played']:
             if self.path == '/system-browser-played':
                 Fixture.system_video_played = True
@@ -70,6 +82,9 @@ class Fixture(BaseHTTPRequestHandler):
                 extra='''<script>window.webkit.messageHandlers.fixtureCapture.postMessage('context')</script>'''
             elif self.path == '/system-browser-preview':
                 extra='''<video id="systemPreview" autoplay muted playsinline loop src="/preview.mp4"></video><script>
+                const hadSession=document.cookie.includes('system_fixture=kept') && localStorage.getItem('system_fixture')==='kept';
+                localStorage.setItem('system_fixture','kept');
+                fetch('/system-browser-session-observed/'+(hadSession?'retained':'new'),{cache:'no-store',keepalive:true});
                 const v=document.getElementById('systemPreview');
                 v.addEventListener('playing',()=>fetch('/system-browser-played',{cache:'no-store',keepalive:true}),{once:true});
                 </script>'''
@@ -95,6 +110,8 @@ class Fixture(BaseHTTPRequestHandler):
         self.send_header('Content-Type',content)
         self.send_header('Content-Length',str(len(body)))
         self.send_header('Cache-Control','no-store')
+        if self.path == '/system-browser-preview':
+            self.send_header('Set-Cookie','system_fixture=kept; Max-Age=3600; Path=/; Secure; SameSite=Lax')
         self.end_headers();self.wfile.write(body)
 server=ThreadingHTTPServer(('127.0.0.1',8843),Fixture)
 context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
