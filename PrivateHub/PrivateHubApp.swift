@@ -83,6 +83,8 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
     private let defaults: UserDefaults
     @Published private(set) var videoDiagnosticsEnabled: Bool
     @Published private(set) var cleanBrowserEnabled: Bool
+    @Published private(set) var openLastPortal: Bool
+    static let openLastPortalDefaultsKey = "phplus.safari.openLastPortal"
     private var resume = ResumeState()
     private var writable = true
     private var authorized = false
@@ -92,6 +94,7 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         self.defaults = defaults
         self.videoDiagnosticsEnabled = defaults.object(forKey: WebState.videoDiagnosticsDefaultsKey) as? Bool ?? false
         self.cleanBrowserEnabled = defaults.object(forKey: "phplus.browser.clean.enabled") as? Bool ?? false
+        self.openLastPortal = defaults.object(forKey: Self.openLastPortalDefaultsKey) as? Bool ?? false
         do {
             if let saved = try files.read("portals.json", as: [Portal].self) { portals = saved; defaults.removeObject(forKey: "privatehub.portals.v1") }
             else if let legacy = defaults.data(forKey: "privatehub.portals.v1"), let saved = try? JSONDecoder().decode([Portal].self, from: legacy) {
@@ -161,6 +164,10 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         for state in sessions.values { state.systemBrowser.backgrounded(); state.suspendAndCheckpoint() }
         for state in cleanSessions.values { state.backgrounded() }
     }
+    func setOpenLastPortal(_ enabled: Bool) {
+        openLastPortal = enabled
+        defaults.set(enabled, forKey: Self.openLastPortalDefaultsKey)
+    }
     func setCleanBrowser(_ enabled: Bool) {
         cleanBrowserEnabled = enabled
         defaults.set(enabled, forKey: "phplus.browser.clean.enabled")
@@ -186,76 +193,35 @@ struct RootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = PortalStore()
     @StateObject private var integratedBrowser = IntegratedBrowserController()
-    @StateObject private var externalBrowser = SystemBrowserController()
-    @State private var selected: Portal?
-    @State private var editing: Portal?
     @State private var settings = false
     @State private var restored = false
-    @State private var quickSwitching = false
+    @State private var automaticOpenHandled = false
     @State private var openingError: String?
     var body: some View {
         ZStack {
             NavigationStack {
                 List {
-                    if quickSwitching {
-                        Section {
-                            ForEach(store.portals) { portal in
-                                Button { openIntegrated(portal) } label: {
-                                    Label(portal.title, systemImage: "safari")
-                                        .font(.title3)
-                                        .foregroundStyle(.primary)
-                                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                                }
-                                .buttonStyle(.borderless)
-                                .disabled(portal.url.isEmpty)
-                                .accessibilityIdentifier("quickPortal_\(portal.id)")
+                    Section {
+                        ForEach(store.portals) { portal in
+                            Button { openIntegrated(portal) } label: {
+                                Label(portal.title, systemImage: "safari")
+                                    .font(.title3)
+                                    .foregroundStyle(.primary)
+                                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                             }
+                            .buttonStyle(.borderless)
+                            .disabled(portal.url.isEmpty)
+                            .accessibilityIdentifier("quickPortal_\(portal.id)")
                         }
-                    } else {
-                        Section("Portali") {
-                            ForEach(store.portals) { portal in
-                                HStack {
-                                    Button { open(portal) } label: {
-                                        Label(portal.title, systemImage: "globe").foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
-                                    }.buttonStyle(.borderless)
-                                        .accessibilityHint("Apertura: \(portal.openingMode.title)")
-                                    Button { editing = portal } label: { Image(systemName: "pencil").foregroundStyle(.secondary) }
-                                        .buttonStyle(.borderless).accessibilityLabel("Modifica \(portal.title)")
-                                }
-                            }
-                        }
-                        Section {
-                            Button("Impostazioni", systemImage: "gearshape") { settings = true }
-                            if security.enabled { Button("Blocca ora", systemImage: "lock.fill") { security.lock() } }
-                        }
+                    }
+                    Section {
+                        Button("Impostazioni", systemImage: "gearshape") { settings = true }
                     }
                     if let message = store.storageError { Section { Text(message).foregroundStyle(.red) } }
                 }
-                .navigationTitle(quickSwitching ? "Cambia portale" : "phplus")
-                .toolbar {
-                    if quickSwitching {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Home") { quickSwitching = false }
-                        }
-                    }
-                }
-                .sheet(item: $editing) { portal in PortalEditor(portal: portal) { store.update($0) } }
+                .navigationTitle("Portali")
                 .sheet(isPresented: $settings) {
-                    SecuritySettings(
-                        videoDiagnosticsEnabled: store.videoDiagnosticsEnabled,
-                        cleanBrowserEnabled: store.cleanBrowserEnabled,
-                        webInspectorEnabled: store.webInspectorEnabled,
-                        onVideoDiagnosticsChange: { store.setVideoDiagnostics($0) },
-                        onCleanBrowserChange: { store.setCleanBrowser($0) },
-                        onWebInspectorChange: { store.setWebInspector($0) }
-                    ).environmentObject(security)
-                }
-                .navigationDestination(item: $selected) { portal in
-                    if store.cleanBrowserEnabled {
-                        CleanPortalView(portal: portal, state: store.cleanSession(for: portal)).environmentObject(security)
-                    } else {
-                        PortalBrowser(portal: portal, state: store.session(for: portal), onIntegratedDismissed: showQuickSwitcher)
-                    }
+                    SecuritySettings(store: store).environmentObject(security)
                 }
                 .background(IntegratedBrowserAnchor(browser: integratedBrowser).frame(width: 0, height: 0).allowsHitTesting(false))
             }
@@ -279,28 +245,25 @@ struct RootView: View {
             Button("OK") { openingError = nil }
         } message: { Text(openingError ?? "") }
         .task {
-            if !restored {
-                let candidate = store.restoredPortal
-                // External apps and Safari are never reopened without a new user action.
-                selected = candidate?.openingMode == .phplus ? candidate : nil
-                restored = true
-            }
+            restored = true
             store.setAuthorization(security.unlocked)
             synchronizePrivacy()
             if scenePhase == .active { security.becameActive() }
+            openLastPortalAtLaunchIfNeeded()
         }
         .onChange(of: security.unlocked) { _, unlocked in
             synchronizePrivacy()
             store.setAuthorization(unlocked)
+            if unlocked { openLastPortalAtLaunchIfNeeded() }
         }
-        .onChange(of: selected) { _, portal in store.activate(portal?.id) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background {
-                // Keep the selected portal and the same WKWebView hierarchy alive.
-                // Dismiss sheets so no configuration screen bypasses the lock overlay.
-                editing = nil; settings = false
+                settings = false
                 security.backgrounded(); synchronizePrivacy(); store.setAuthorization(security.unlocked); store.backgrounded()
-            } else if phase == .active { security.becameActive(); store.setAuthorization(security.unlocked) }
+            } else if phase == .active {
+                security.becameActive(); store.setAuthorization(security.unlocked)
+                openLastPortalAtLaunchIfNeeded()
+            }
         }
     }
 
@@ -309,31 +272,15 @@ struct RootView: View {
         else { curtain.lock { [weak security] in security?.unlock() } }
     }
 
-    private func open(_ portal: Portal) {
-        guard !portal.url.isEmpty else { editing = portal; return }
-        openingError = nil
-        switch portal.openingMode {
-        case .phplus:
-            selected = portal
-        case .safariIntegrated:
-            openIntegrated(portal)
-        case .external:
-            selected = nil; store.activate(nil)
-            externalBrowser.open(portal: URL(string: portal.url), browser: portal.externalBrowser) { opened in
-                if !opened { openingError = externalBrowser.status }
-            }
-        }
-    }
-
     private func showQuickSwitcher() {
-        selected = nil; editing = nil; settings = false
-        store.activate(nil)
-        quickSwitching = true
+        settings = false
+        openingError = nil
     }
 
     private func openIntegrated(_ portal: Portal) {
-        guard !portal.url.isEmpty else { return }
-        selected = nil; store.activate(nil); openingError = nil
+        guard security.unlocked, scenePhase == .active, !portal.url.isEmpty else { return }
+        openingError = nil
+        store.activate(portal.id)
         integratedBrowser.open(
             portal: URL(string: portal.url),
             authorized: security.unlocked,
@@ -341,26 +288,29 @@ struct RootView: View {
         )
         if !integratedBrowser.active { openingError = integratedBrowser.status }
     }
+
+    private func openLastPortalAtLaunchIfNeeded() {
+        guard !automaticOpenHandled, restored, security.unlocked, scenePhase == .active else { return }
+        automaticOpenHandled = true
+        guard store.openLastPortal, !integratedBrowser.active, let portal = store.restoredPortal else { return }
+        Task { @MainActor in
+            var attempts = 0
+            while integratedBrowser.presentationAnchor?.viewIfLoaded?.window == nil && attempts < 50 {
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                attempts += 1
+            }
+            guard security.unlocked, scenePhase == .active, !integratedBrowser.active else { return }
+            guard integratedBrowser.presentationAnchor?.viewIfLoaded?.window != nil else { return }
+            openIntegrated(portal)
+        }
+    }
 }
 
 struct SecuritySettings: View {
     @EnvironmentObject private var security: SecurityController
     @Environment(\.dismiss) private var dismiss
-    @State private var videoDiagnosticsEnabled: Bool
-    @State private var cleanBrowserEnabled: Bool
-    @State private var webInspectorEnabled: Bool
-    @State private var inspectorConsent = false
-    private let onVideoDiagnosticsChange: (Bool) -> Void
-    private let onCleanBrowserChange: (Bool) -> Void
-    private let onWebInspectorChange: (Bool) -> Void
-    init(videoDiagnosticsEnabled: Bool, cleanBrowserEnabled: Bool, webInspectorEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void, onCleanBrowserChange: @escaping (Bool) -> Void, onWebInspectorChange: @escaping (Bool) -> Void) {
-        _videoDiagnosticsEnabled = State(initialValue: videoDiagnosticsEnabled)
-        _cleanBrowserEnabled = State(initialValue: cleanBrowserEnabled)
-        _webInspectorEnabled = State(initialValue: webInspectorEnabled)
-        self.onVideoDiagnosticsChange = onVideoDiagnosticsChange
-        self.onCleanBrowserChange = onCleanBrowserChange
-        self.onWebInspectorChange = onWebInspectorChange
-    }
+    @ObservedObject var store: PortalStore
+    @State private var editing: Portal?
     var body: some View {
         NavigationStack {
             Form {
@@ -370,37 +320,23 @@ struct SecuritySettings: View {
                     if security.busy { ProgressView("Conferma la modifica con iOS…") }
                     if let message = security.errorMessage { Text(message).foregroundStyle(.secondary) }
                 }
-                Section("Confronto browser") {
-                    Toggle("Usa Browser pulito", isOn: $cleanBrowserEnabled)
-                    Text("Sperimentale. All’apertura di un portale usa una WKWebView standard separata: nessuno script o User-Agent modificato, nessun controllo invasivo del player e nessuna sospensione automatica per distacco o layout mentre l’app è attiva. Cookie e dati WebKit persistenti sono condivisi con il Browser phplus. Disattiva l’opzione per tornare al percorso attuale; la scelta non cancella dati.")
-                        .font(.footnote)
-                }
-                Section("Diagnostica video") {
-                    Toggle("Registra eventi tecnici", isOn: $videoDiagnosticsEnabled)
-                    Text("Disabilitata per impostazione predefinita. Dopo averla attivata, ricarica la pagina del portale e ripeti l’apertura del video. Il rapporto locale contiene eventi player, Promise, selezione sorgente, supporto MIME/codec, MSE/MMS, EME, HTTP osservabile e interruzioni di phplus, senza URL, cookie, chiavi o contenuti multimediali.")
-                        .font(.footnote)
-                    if videoDiagnosticsEnabled {
-                        Text("Apri il portale → menu ⋯ → Controlla streaming per copiare il rapporto. Disattiva la diagnostica al termine; la registrazione si ferma subito e gli script non verranno inseriti nei prossimi documenti.")
-                            .font(.footnote).foregroundStyle(.secondary)
+                Section("Portali") {
+                    ForEach(store.portals) { portal in
+                        Button { editing = portal } label: {
+                            HStack {
+                                Text(portal.title).foregroundStyle(.primary)
+                                Spacer()
+                                Image(systemName: "pencil").foregroundStyle(.secondary)
+                            }
+                        }
                     }
                 }
-                Section("Web Inspector") {
-                    Toggle("Consenti ispezione locale", isOn: Binding(get: { webInspectorEnabled }, set: { enabled in
-                        if enabled { inspectorConsent = true }
-                        else { webInspectorEnabled = false; onWebInspectorChange(false) }
-                    }))
-                    Text("Disattivato all’avvio e non salvato tra un avvio e l’altro. Solo dopo conferma consente a Safari su un Mac autorizzato di ispezionare le WKWebView, inclusi contenuti e sessioni visibili. Non installa script, non cambia il player e non invia dati da phplus. Disattivalo al termine.")
-                        .font(.footnote)
+                Section("Avvio") {
+                    Toggle("Apri automaticamente l’ultimo portale", isOn: Binding(get: { store.openLastPortal }, set: { store.setOpenLastPortal($0) }))
+                    Text("Disattivato per impostazione predefinita. Se attivo, dopo lo sblocco all’avvio apre in Safari l’ultimo portale utilizzato; altrimenti mostra i tre portali.").font(.footnote)
                 }
             }
-            .confirmationDialog("Attivare Web Inspector?", isPresented: $inspectorConsent, titleVisibility: .visible) {
-                Button("Attiva per questo avvio") { webInspectorEnabled = true; onWebInspectorChange(true) }
-                Button("Annulla", role: .cancel) {}
-            } message: {
-                Text("L’ispezione da un Mac autorizzato può mostrare pagine, richieste e dati della sessione. Attivala solo per la diagnosi e disattivala al termine.")
-            }
-            .onChange(of: videoDiagnosticsEnabled) { _, enabled in onVideoDiagnosticsChange(enabled) }
-            .onChange(of: cleanBrowserEnabled) { _, enabled in onCleanBrowserChange(enabled) }
+            .sheet(item: $editing) { portal in PortalEditor(portal: portal) { store.update($0) } }
             .navigationTitle("Impostazioni")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { dismiss() } } }
         }
@@ -420,24 +356,8 @@ struct PortalEditor: View {
                     .textInputAutocapitalization(.never).autocorrectionDisabled()
                     .keyboardType(.URL)
                 if invalid { Text("Inserisci un indirizzo HTTPS valido.").foregroundStyle(.red) }
-                Section("Modalità di apertura") {
-                    Picker("Apri con", selection: $portal.openingMode) {
-                        ForEach(PortalOpeningMode.allCases) { mode in Text(mode.title).tag(mode) }
-                    }
-                    if portal.openingMode == .external {
-                        Picker("Browser", selection: $portal.externalBrowser) {
-                            ForEach(ExternalBrowser.allCases) { browser in Text(browser.title).tag(browser) }
-                        }
-                        Text("Il browser scelto deve essere installato e supportare il proprio schema pubblico. La scelta vale solo per questo portale e non cambia il browser predefinito di iOS. Login, cronologia e anteprime esterne non sono protetti dal Face ID di phplus.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else if portal.openingMode == .safariIntegrated {
-                        Text("Apre Safari integrato in una sessione normale, separata dalla WKWebView. Cookie e credenziali non vengono copiati; la persistenza dipende da iOS e dal servizio. In background la stessa istanza resta presentata finché il processo è attivo, protetta dalla copertura fino allo sblocco. Dopo la terminazione del processo serve una nuova apertura esplicita.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    } else {
-                        Text("Usa la WKWebView persistente attuale, con login e dati WebKit conservati. Il Browser pulito globale resta disponibile nelle Impostazioni.")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
+                Text("Apertura diretta con Safari integrato.")
+                    .font(.footnote).foregroundStyle(.secondary)
                 Text("L'accesso avviene sul sito originale. Le sessioni sono conservate sul dispositivo, ma il sito può richiedere nuove verifiche.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -654,7 +574,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 2.0.2 (20) — rapporto streaming senza indirizzi\n" +
+        "phplus 2.1 (21) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -991,7 +911,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 2.0.2")
+                .navigationTitle("Diagnostica video 2.1")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

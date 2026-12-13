@@ -26,6 +26,8 @@ assert(registry.includes('private(set) var webInspectorEnabled = false'), 'Web I
 assert(!registry.includes('UserDefaults'), 'Web Inspector consent must not be persisted');
 assert(registry.includes('state.retainedCoordinator?.windows.forEach'), 'Consent must reach existing root and popup views');
 assert(diagnostics.includes('webView.isInspectable = enabled'), 'Only the public isInspectable API may control inspection');
-assert(app.includes('Attiva per questo avvio'), 'Web Inspector requires explicit session-scoped confirmation');
+const settings = app.split('struct SecuritySettings: View {')[1].split('struct PortalEditor: View {')[0];
+assert(!settings.includes('Web Inspector'), 'The ordinary 2.1 settings must not expose Web Inspector');
+assert(!settings.includes('Attiva per questo avvio'), 'The legacy session-scoped confirmation is removed with its UI');
 console.log('Face Scan regression boundaries: no AgeKey interception, no persistent playback veto, no visibility media hook, per-origin prompt retained: PASS. No physical capture test.');
 console.log('Playback initialization boundary: native fullscreen detach cannot call privacy suspension; opt-in diagnostics default off: PASS');

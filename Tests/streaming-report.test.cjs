@@ -5,7 +5,7 @@ const gestures=fs.readFileSync('PrivateHub/BrowserNavigationGestures.swift','utf
 const app=fs.readFileSync('PrivateHub/PrivateHubApp.swift','utf8');
 const clean=fs.readFileSync('PrivateHub/CleanBrowser.swift','utf8');
 
-assert(report.includes('phplus 2.0.2 (20)'));
+assert(report.includes('phplus 2.1 (21)'));
 assert(report.includes('case phplus = "Browser phplus"'));
 assert(report.includes('case clean = "Browser pulito"'));
 assert(report.includes('guard isActive else { return }'));

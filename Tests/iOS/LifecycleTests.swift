@@ -86,6 +86,30 @@ import WebKit
         XCTAssertNil(defaults.object(forKey: "phplus.resume"))
         try? FileManager.default.removeItem(at: directory)
     }
+    func testExclusiveSafariHubKeepsThreeCustomPortalsAndLastPortalPreference() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let files = ProtectedFiles(directory: directory)
+        let defaults = isolatedDefaults()
+        let configured = [
+            Portal(id: 1, title: "Primo personalizzato", url: "https://one.invalid", openingMode: .phplus),
+            Portal(id: 2, title: "Secondo personalizzato", url: "https://two.invalid", openingMode: .external, externalBrowser: .firefox),
+            Portal(id: 3, title: "Terzo personalizzato", url: "https://three.invalid", openingMode: .safariIntegrated)
+        ]
+        try files.write(configured, name: "portals.json")
+        let store = PortalStore(files: files, defaults: defaults)
+        XCTAssertFalse(store.openLastPortal, "Automatic opening must be opt-in")
+        XCTAssertEqual(store.portals, configured, "Legacy mode fields and all custom names/addresses survive migration")
+        store.activate(2)
+        store.setOpenLastPortal(true)
+        let reopened = PortalStore(files: files, defaults: defaults)
+        XCTAssertTrue(reopened.openLastPortal)
+        XCTAssertEqual(reopened.restoredPortal?.id, 2)
+        XCTAssertEqual(reopened.portals.map(\.title), configured.map(\.title))
+        reopened.setOpenLastPortal(false)
+        XCTAssertFalse(PortalStore(files: files, defaults: defaults).openLastPortal)
+    }
+
     func testPerPortalOpeningModePersistsAndLegacyConfigurationKeepsWebKitDefaults() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

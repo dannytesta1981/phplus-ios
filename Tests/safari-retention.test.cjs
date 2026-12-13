@@ -40,12 +40,12 @@ assert(!privacy.includes('SFSafariViewController'));
 assert(!privacy.includes('WKWebsiteDataStore'));
 assert(!privacy.includes('HTTPCookie'));
 
-assert(project.includes("MARKETING_VERSION: '2.0.2'"));
-assert(project.includes("CURRENT_PROJECT_VERSION: '20'"));
+assert(project.includes("MARKETING_VERSION: '2.1'"));
+assert(project.includes("CURRENT_PROJECT_VERSION: '21'"));
 assert(project.includes('PRODUCT_BUNDLE_IDENTIFIER: com.phplus.app'));
 assert(workflow.includes('node Tests/safari-retention.test.cjs'));
-assert(workflow.includes('phplus-2.0.2-unsigned.ipa'));
-assert(workflow.includes('PHPLUS-2.0.2-REPORT.md'));
+assert(workflow.includes('phplus-2.1-unsigned.ipa'));
+assert(workflow.includes('PHPLUS-2.1-REPORT.md'));
 console.log('Safari retention: no background/authorization dismissal; voluntary close and owner disposal remain distinct: PASS');
 console.log('Privacy gate: opaque interactive UIKit scene curtain survives activation while locked and reveals only after active unlock: PASS');
-console.log('Delivery: phplus 2.0.2 build 20, unchanged bundle and macOS workflow: PASS');
+console.log('Delivery: phplus 2.1 build 21, unchanged bundle and macOS workflow: PASS');

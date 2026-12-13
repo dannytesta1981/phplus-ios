@@ -1,4 +1,33 @@
-# phplus 2.0.2 (20) — Cambio rapido tra i tre portali
+# phplus 2.1 (21) — Hub privato esclusivamente Safari
+
+La 2.1 parte dalla **2.0.2 build 20**, commit `b554f13f1c3953cb1f70781aa9ab1f62a1c688ef`. L’utente ha confermato su iPhone streaming in Safari integrato, login persistenti dopo chiusura completa, Face ID, cambio rapido e passaggio in background. Questi risultati descrivono la baseline da preservare, non test rieseguiti sulla build 21.
+
+## Percorso ordinario
+
+All’avvio parte direttamente Face ID/codice quando il blocco è attivo. Dopo lo sblocco, la schermata principale mostra i tre portali con i nomi configurati e il comando **Impostazioni**. Un tocco apre soltanto il relativo `SFSafariViewController`; **Fine/Chiudi** riporta alla stessa root, pronta per un altro portale, senza conferme o ricostruzione della schermata.
+
+La root non crea né ripristina `WebState`, `CleanBrowserState`, `PortalBrowser` o `CleanPortalView` e non instrada più in base alle vecchie modalità di apertura. Dall’interfaccia ordinaria sono stati rimossi Browser phplus, Browser pulito, compatibilità video, diagnostica streaming, User-Agent, Web Inspector e browser esterni. Non vengono aggiunte barre o controlli sopra Safari.
+
+Il codice WebKit storico resta compilato ma dormiente: non è raggiungibile dalla root e non viene cancellato durante questa migrazione. I campi Codable legacy restano decodificabili, così nomi, indirizzi e valori già salvati non vengono persi. Non sono state aggiunte operazioni di rimozione di cookie, localStorage, credenziali o dati WebKit; phplus non copia cookie o token da Safari.
+
+## Impostazioni e apertura dell’ultimo portale
+
+Le impostazioni contengono soltanto blocco Face ID/codice, modifica dei tre portali e **Apri automaticamente l’ultimo portale**. Questa preferenza è disattivata per default. Se attivata esplicitamente, l’apertura avviene solo dopo lo sblocco, con scena attiva e al massimo una volta per avvio del processo. Il ritorno dal background non innesca una nuova apertura e conserva il Safari già presentato.
+
+`PrivateHub/SystemBrowser.swift` non presenta modifiche rispetto alla build 20: restano invariati configurazione Safari, sessione, callback dopo il dismiss, background e ciclo di vita. Restano inoltre invariati privacy, sicurezza, player/HLS, swipe, navigazione, fotocamera e verifica età. Bundle `com.phplus.app`, iOS 17+ e destinazione iPhone ARM64 sono conservati.
+
+## Verifica e consegna
+
+Le undici suite statiche/JavaScript passano localmente. Sono inoltre riusciti controllo sintattico CJS, compilazione delle fixture Python, parsing YAML, `git diff --check` e parsing sintattico di 19 file Swift; quest’ultimo non è typecheck o compilazione. Sono predisposti XCTest per conservazione dei tre portali, migrazione non distruttiva, preferenza dell’ultimo portale, Face ID, Safari e background.
+
+In questo ambiente non sono disponibili Xcode/simulatori iOS: nessun XCTest, build ARM64, IPA, GitHub Action o test fisico della 2.1 viene dichiarato eseguito. La procedura di accettazione su iPhone e i limiti sono in `PHPLUS-2.1-REPORT.md`. La workflow macOS aggiornata esegue test e build soltanto quando avviata su GitHub.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
+# Cronologia — phplus 2.0.2 (20) — Cambio rapido tra i tre portali
+
+> Nota storica: questa sezione documenta la build 20. Nella 2.1 il selettore dei tre portali diventa la root permanente; Home, modalità di apertura e percorsi WKWebView non fanno più parte dell’interfaccia ordinaria.
+
 
 La 2.0.2 parte dalla 2.0.1 build 19, il cui funzionamento su iPhone è stato confermato dall’utente: streaming in Safari integrato, Test A e Test B superati. Questi comportamenti non vengono modificati.
 
