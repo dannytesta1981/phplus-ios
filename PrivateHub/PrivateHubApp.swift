@@ -191,30 +191,54 @@ struct RootView: View {
     @State private var editing: Portal?
     @State private var settings = false
     @State private var restored = false
+    @State private var quickSwitching = false
     @State private var openingError: String?
     var body: some View {
         ZStack {
             NavigationStack {
                 List {
-                    Section("Portali") {
-                        ForEach(store.portals) { portal in
-                            HStack {
-                                Button { open(portal) } label: {
-                                    Label(portal.title, systemImage: "globe").foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
-                                }.buttonStyle(.borderless)
-                                    .accessibilityHint("Apertura: \(portal.openingMode.title)")
-                                Button { editing = portal } label: { Image(systemName: "pencil").foregroundStyle(.secondary) }
-                                    .buttonStyle(.borderless).accessibilityLabel("Modifica \(portal.title)")
+                    if quickSwitching {
+                        Section {
+                            ForEach(store.portals) { portal in
+                                Button { openIntegrated(portal) } label: {
+                                    Label(portal.title, systemImage: "safari")
+                                        .font(.title3)
+                                        .foregroundStyle(.primary)
+                                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                                }
+                                .buttonStyle(.borderless)
+                                .disabled(portal.url.isEmpty)
+                                .accessibilityIdentifier("quickPortal_\(portal.id)")
                             }
                         }
-                    }
-                    Section {
-                        Button("Impostazioni", systemImage: "gearshape") { settings = true }
-                        if security.enabled { Button("Blocca ora", systemImage: "lock.fill") { security.lock() } }
+                    } else {
+                        Section("Portali") {
+                            ForEach(store.portals) { portal in
+                                HStack {
+                                    Button { open(portal) } label: {
+                                        Label(portal.title, systemImage: "globe").foregroundStyle(.primary).frame(maxWidth: .infinity, alignment: .leading)
+                                    }.buttonStyle(.borderless)
+                                        .accessibilityHint("Apertura: \(portal.openingMode.title)")
+                                    Button { editing = portal } label: { Image(systemName: "pencil").foregroundStyle(.secondary) }
+                                        .buttonStyle(.borderless).accessibilityLabel("Modifica \(portal.title)")
+                                }
+                            }
+                        }
+                        Section {
+                            Button("Impostazioni", systemImage: "gearshape") { settings = true }
+                            if security.enabled { Button("Blocca ora", systemImage: "lock.fill") { security.lock() } }
+                        }
                     }
                     if let message = store.storageError { Section { Text(message).foregroundStyle(.red) } }
                 }
-                .navigationTitle("phplus")
+                .navigationTitle(quickSwitching ? "Cambia portale" : "phplus")
+                .toolbar {
+                    if quickSwitching {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button("Home") { quickSwitching = false }
+                        }
+                    }
+                }
                 .sheet(item: $editing) { portal in PortalEditor(portal: portal) { store.update($0) } }
                 .sheet(isPresented: $settings) {
                     SecuritySettings(
@@ -230,7 +254,7 @@ struct RootView: View {
                     if store.cleanBrowserEnabled {
                         CleanPortalView(portal: portal, state: store.cleanSession(for: portal)).environmentObject(security)
                     } else {
-                        PortalBrowser(portal: portal, state: store.session(for: portal))
+                        PortalBrowser(portal: portal, state: store.session(for: portal), onIntegratedDismissed: showQuickSwitcher)
                     }
                 }
                 .background(IntegratedBrowserAnchor(browser: integratedBrowser).frame(width: 0, height: 0).allowsHitTesting(false))
@@ -292,15 +316,30 @@ struct RootView: View {
         case .phplus:
             selected = portal
         case .safariIntegrated:
-            selected = nil; store.activate(nil)
-            integratedBrowser.open(portal: URL(string: portal.url), authorized: security.unlocked)
-            if !integratedBrowser.active { openingError = integratedBrowser.status }
+            openIntegrated(portal)
         case .external:
             selected = nil; store.activate(nil)
             externalBrowser.open(portal: URL(string: portal.url), browser: portal.externalBrowser) { opened in
                 if !opened { openingError = externalBrowser.status }
             }
         }
+    }
+
+    private func showQuickSwitcher() {
+        selected = nil; editing = nil; settings = false
+        store.activate(nil)
+        quickSwitching = true
+    }
+
+    private func openIntegrated(_ portal: Portal) {
+        guard !portal.url.isEmpty else { return }
+        selected = nil; store.activate(nil); openingError = nil
+        integratedBrowser.open(
+            portal: URL(string: portal.url),
+            authorized: security.unlocked,
+            onUserDismissed: showQuickSwitcher
+        )
+        if !integratedBrowser.active { openingError = integratedBrowser.status }
     }
 }
 
@@ -615,7 +654,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 2.0.1 (19) — rapporto streaming senza indirizzi\n" +
+        "phplus 2.0.2 (20) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -810,8 +849,10 @@ struct PortalBrowser: View {
     @ObservedObject var state: WebState
     @ObservedObject private var browser: SystemBrowserController
     @ObservedObject private var integrated: IntegratedBrowserController
-    init(portal: Portal, state: WebState) {
+    let onIntegratedDismissed: () -> Void
+    init(portal: Portal, state: WebState, onIntegratedDismissed: @escaping () -> Void = {}) {
         self.portal = portal
+        self.onIntegratedDismissed = onIntegratedDismissed
         self._state = ObservedObject(wrappedValue: state)
         self._browser = ObservedObject(wrappedValue: state.systemBrowser)
         self._integrated = ObservedObject(wrappedValue: state.integratedBrowser)
@@ -906,7 +947,11 @@ struct PortalBrowser: View {
             Task { @MainActor in
                 // Let SwiftUI finish removing the help sheet before UIKit presents.
                 await Task.yield()
-                integrated.open(portal: state.entry, authorized: security.unlocked && state.authorized && !state.isPrivate)
+                integrated.open(
+                    portal: state.entry,
+                    authorized: security.unlocked && state.authorized && !state.isPrivate,
+                    onUserDismissed: onIntegratedDismissed
+                )
             }
         }) { IntegratedBrowserHelp { startIntegrated = true } }
         .sheet(isPresented: $websiteData) { WebsiteDataView(entry: state.entry, current: state.view?.url) }
@@ -946,7 +991,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 2.0.1")
+                .navigationTitle("Diagnostica video 2.0.2")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }

@@ -123,12 +123,13 @@ struct AgeKeyBrowserHelp: View {
     @Published private(set) var status: String?
     @Published private(set) var initialLoadSucceeded: Bool?
     private(set) var controller: SFSafariViewController?
+    private var userDismissalHandler: (() -> Void)?
     weak var presentationAnchor: UIViewController?
     override init() {
         super.init()
         MediaPrivacyHub.shared.register(self)
     }
-    func open(portal: URL?, authorized: Bool) {
+    func open(portal: URL?, authorized: Bool, onUserDismissed: (() -> Void)? = nil) {
         guard authorized, UIApplication.shared.applicationState == .active else {
             status = "Sblocca phplus prima di aprire il browser di sistema."; return
         }
@@ -152,6 +153,7 @@ struct AgeKeyBrowserHelp: View {
         MediaPrivacyHub.shared.suspendAll()
         initialLoadSucceeded = nil
         controller = safari; active = true
+        userDismissalHandler = onUserDismissed
         status = "Browser di sistema aperto. Non è un esito di riproduzione o verifica."
         presenter.present(safari, animated: false)
         if safari.presentingViewController == nil {
@@ -165,12 +167,16 @@ struct AgeKeyBrowserHelp: View {
     private func close(resumeOriginal: Bool) {
         guard let safari = controller else { return }
         controller = nil; active = false
+        let dismissedByUser = resumeOriginal ? userDismissalHandler : nil
+        userDismissalHandler = nil
         safari.delegate = nil
         status = resumeOriginal
             ? "Browser di sistema chiuso; portale originale conservato."
             : "Browser di sistema chiuso per privacy. Dopo lo sblocco puoi riaprirlo dall’ingresso del portale; la sua ultima pagina non è accessibile a phplus."
         safari.dismiss(animated: false) {
             if resumeOriginal && UIApplication.shared.applicationState == .active { MediaPrivacyHub.shared.resumeVisible() }
+            // The quick selector appears only after UIKit has finished dismissal.
+            dismissedByUser?()
         }
     }
     func suspendCapture() {
@@ -218,7 +224,7 @@ struct IntegratedBrowserHelp: View {
         NavigationStack {
             Form {
                 Section("Browser di sistema dentro phplus") {
-                    Text("Apre il portale con l’interfaccia Safari di iOS, separata dalla WebView di phplus. Nessuno script o adattamento del player viene inserito da phplus. Usa Chiudi nel browser per tornare al portale originale.")
+                    Text("Apre il portale con l’interfaccia Safari di iOS, separata dalla WebView di phplus. Nessuno script o adattamento del player viene inserito da phplus. Usa Chiudi nel browser per tornare al selettore rapido dei portali.")
                     Text("Potrebbe essere necessario un nuovo login. Cookie e verifiche della WebView non vengono trasferiti; la riuscita dello streaming o di AgeKey non è garantita dall’apertura del browser.")
                 }
                 Section("Privacy e Face ID") {

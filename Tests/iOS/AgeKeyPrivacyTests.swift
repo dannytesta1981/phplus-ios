@@ -185,7 +185,15 @@ import SwiftUI
         }
         XCTAssertTrue(ready)
         _ = try await view.evaluateJavaScript("document.cookie='system_keep=ok; Path=/; Secure'; localStorage.setItem('system_keep','ok'); window.sameDocument='kept'; true")
-        browser.open(portal:URL(string:"https://localhost:8843/system-browser-preview"),authorized:true)
+        var dismissalCompletions = 0
+        browser.open(
+            portal: URL(string: "https://localhost:8843/system-browser-preview"),
+            authorized: true,
+            onUserDismissed: {
+                dismissalCompletions += 1
+                XCTAssertNil(root.presentedViewController, "The selector callback must run after UIKit dismissal")
+            }
+        )
         let safari=try XCTUnwrap(browser.controller)
         XCTAssertTrue(root.presentedViewController === safari)
         XCTAssertNil(safari.parent,"Safari must be modal, never a hidden child")
@@ -226,6 +234,7 @@ import SwiftUI
         curtain.unlock();curtain.didActivate(in:scene)
         XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === safari)
         XCTAssertTrue(root.presentedViewController === safari,"Background/unlock must not dismiss or recreate Safari")
+        XCTAssertEqual(dismissalCompletions, 0, "Background and lock must not invoke the Fine selector")
         host.layoutIfNeeded()
         XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
         XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)
@@ -239,10 +248,19 @@ import SwiftUI
             try await Task.sleep(nanoseconds:50_000_000)
         }
         XCTAssertNil(root.presentedViewController)
-        browser.open(portal:URL(string:"https://localhost:8843/system-browser-preview"),authorized:true)
+        XCTAssertEqual(dismissalCompletions, 1)
+        browser.open(
+            portal: URL(string: "https://localhost:8843/system-browser-preview#portal-2"),
+            authorized: true,
+            onUserDismissed: {
+                dismissalCompletions += 1
+                XCTAssertNil(root.presentedViewController)
+            }
+        )
         XCTAssertTrue(browser.active)
         let second=try XCTUnwrap(browser.controller)
         XCTAssertFalse(second === safari,"A voluntary close followed by an explicit opening must create a new controller")
+        XCTAssertTrue(root.presentedViewController === second)
         var retained=false
         let persistenceDeadline=Date().addingTimeInterval(20)
         while Date()<persistenceDeadline {
@@ -258,7 +276,15 @@ import SwiftUI
             try await Task.sleep(nanoseconds:50_000_000)
         }
         XCTAssertNil(root.presentedViewController,"UIKit must finish dismissal before a fresh user opening")
-        browser.open(portal:URL(string:"https://localhost:8843/dashboard"),authorized:true)
+        XCTAssertEqual(dismissalCompletions, 2)
+        browser.open(
+            portal: URL(string: "https://localhost:8843/dashboard#portal-3"),
+            authorized: true,
+            onUserDismissed: {
+                dismissalCompletions += 1
+                XCTAssertNil(root.presentedViewController)
+            }
+        )
         XCTAssertTrue(browser.active)
         let third=try XCTUnwrap(browser.controller)
         MediaPrivacyHub.shared.suspendAll() // Background path: same modal, no homepage navigation.
@@ -267,6 +293,31 @@ import SwiftUI
         browser.resumeMediaIfAllowed();XCTAssertTrue(browser.active);XCTAssertTrue(browser.controller === third)
         browser.closeByUser()
         XCTAssertFalse(browser.active);XCTAssertNil(browser.controller)
+        for _ in 0..<100 {
+            if root.presentedViewController == nil && dismissalCompletions == 3 { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertEqual(dismissalCompletions, 3, "Three voluntary closes must complete without overlapping presentations")
+        browser.open(
+            portal: URL(string: "https://localhost:8843/system-browser-preview"),
+            authorized: true,
+            onUserDismissed: {
+                dismissalCompletions += 1
+                XCTAssertNil(root.presentedViewController)
+            }
+        )
+        XCTAssertTrue(browser.active)
+        let fourth = try XCTUnwrap(browser.controller)
+        XCTAssertTrue(root.presentedViewController === fourth, "Portal 1 must be immediately presentable after Portal 3 Fine")
+        XCTAssertFalse(fourth === third)
+        browser.safariViewControllerDidFinish(fourth)
+        for _ in 0..<100 {
+            if root.presentedViewController == nil && dismissalCompletions == 4 { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertNil(root.presentedViewController)
+        XCTAssertEqual(dismissalCompletions, 4, "1 → Fine → 2 → Fine → 3 → Fine → 1 → Fine must remain ordered")
         host.layoutIfNeeded()
         XCTAssertEqual(host.bounds.size,initialHostSize);XCTAssertEqual(view.frame.size,initialViewSize)
         XCTAssertEqual(host.transform,.identity);XCTAssertEqual(view.transform,.identity);XCTAssertEqual(view.scrollView.zoomScale,initialZoom)

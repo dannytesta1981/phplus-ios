@@ -16,7 +16,7 @@ assert(app.includes('Picker("Apri con", selection: $portal.openingMode)'));
 assert(app.includes('Picker("Browser", selection: $portal.externalBrowser)'));
 const root = app.split('struct RootView: View {')[1].split('struct SecuritySettings: View {')[0];
 assert(root.includes('switch portal.openingMode'));
-assert(root.includes('integratedBrowser.open(portal:'));
+assert(root.includes('integratedBrowser.open('));
 assert(root.includes('externalBrowser.open(portal:'));
 assert(root.includes('candidate?.openingMode == .phplus ? candidate : nil'), 'Cold start must not reopen Safari or external apps');
 assert(!root.includes('integratedBrowser.closeForPrivacy()'), 'Root background/lock must retain Safari');
@@ -46,14 +46,14 @@ assert(!system.includes('safari://'));
 assert(!system.includes('x-safari-'));
 assert(system.includes('nessun altro browser viene avviato come fallback'));
 
-assert(project.includes("MARKETING_VERSION: '2.0.1'"));
-assert(project.includes("CURRENT_PROJECT_VERSION: '19'"));
+assert(project.includes("MARKETING_VERSION: '2.0.2'"));
+assert(project.includes("CURRENT_PROJECT_VERSION: '20'"));
 assert(project.includes("PRODUCT_BUNDLE_IDENTIFIER: com.phplus.app"));
 assert(workflow.includes('node Tests/opening-modes.test.cjs'));
-assert(workflow.includes('phplus-2.0.1-unsigned.ipa'));
-assert(workflow.includes('PHPLUS-2.0.1-REPORT.md'));
+assert(workflow.includes('phplus-2.0.2-unsigned.ipa'));
+assert(workflow.includes('PHPLUS-2.0.2-REPORT.md'));
 assert(workflow.includes('SYSTEM_BROWSER_CONTROLLED_SESSION_RETAINED'));
 
 console.log('Opening modes: per-portal Codable migration, explicit routing, no automatic external cold start and preserved WebKit session on preference changes: PASS');
 console.log('Browser boundaries: public Safari modal, validated default/Chrome/Firefox/Edge URLs, no cookie/token bridge, no private Safari scheme and no silent fallback: PASS');
-console.log('Delivery: phplus 2.0.1 build 19, bundle com.phplus.app and macOS persistence/build workflow: PASS');
+console.log('Delivery: phplus 2.0.2 build 20, bundle com.phplus.app and macOS persistence/build workflow: PASS');

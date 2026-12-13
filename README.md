@@ -1,4 +1,31 @@
-# phplus 2.0.1 (19) — Conservazione di Safari integrato
+# phplus 2.0.2 (20) — Cambio rapido tra i tre portali
+
+La 2.0.2 parte dalla 2.0.1 build 19, il cui funzionamento su iPhone è stato confermato dall’utente: streaming in Safari integrato, Test A e Test B superati. Questi comportamenti non vengono modificati.
+
+## Uso del selettore rapido
+
+1. Aprire normalmente un portale in Safari integrato.
+2. Premere **Fine/Chiudi** in Safari.
+3. Dopo il completamento del dismiss compare **Cambia portale**, dentro la schermata principale già esistente, con i nomi personalizzati dei tre portali.
+4. Un solo tocco apre direttamente il relativo `SFSafariViewController`, senza homepage intermedia, conferme o animazioni aggiuntive.
+
+Il pulsante opzionale **Home** mostra la lista originale con impostazioni e modalità di apertura configurate. Il cambio rapido non aggiunge una modalità browser e non ricrea `RootView`, `PortalStore` o le sessioni WebKit conservate.
+
+## Sequenza UIKit e privacy
+
+Il callback del selettore viene conservato soltanto per una chiusura volontaria e invocato nel completion di `safari.dismiss(animated: false)`. Background, blocco, cleanup privacy e distruzione del proprietario non lo invocano. Una nuova presentazione può quindi avvenire soltanto dopo un nuovo tocco, con il modale precedente già rimosso.
+
+Restano invariati configurazione e persistenza di Safari, sessione normale, cookie/login, background, Face ID, copertura `PrivacyCurtain`, player/HLS, swipe, navigazione, fotocamera e verifica età. Non vengono aggiunti pulsanti o overlay dentro Safari e non vengono promesse schede permanenti: viene riutilizzata la sessione persistente già verificata sulla build 19.
+
+Sono previste dieci suite statiche/JavaScript e XCTest su tre cicli volontari con callback successivo al dismiss, assenza di callback al background e possibilità di una nuova apertura senza conflitti. I test su iPhone della sequenza **Portale 1 → Fine → Portale 2 → Fine → Portale 3 → Fine → Portale 1** restano da eseguire sulla build 20.
+
+In questo ambiente non sono disponibili Xcode/simulatori iOS: nessun XCTest, build ARM64, IPA o test fisico della 2.0.2 viene dichiarato eseguito. Dettagli e accettazione sono in `PHPLUS-2.0.2-REPORT.md`.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
+# Cronologia — phplus 2.0.1 (19) — Conservazione di Safari integrato
+
+> Nota storica: questa sezione documenta la build 19. Streaming, Test A e Test B sono stati successivamente confermati dall’utente su iPhone; il comportamento di ritorno dopo Fine è ora sostituito dal selettore rapido della 2.0.2.
 
 La 2.0.1 parte dalla 2.0 build 18 senza ricostruire il progetto. Corregge il ciclo di vita di **Safari integrato**: i normali passaggi in background e il blocco Face ID/codice non distruggono più il `SFSafariViewController`. Finché il processo resta attivo, la stessa istanza resta presentata con pagina e sessione; il ritorno non apre la homepage e non crea automaticamente un nuovo controller.
 
