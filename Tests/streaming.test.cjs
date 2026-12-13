@@ -1,13 +1,17 @@
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Passive player diagnostics only:')[1].split('// Fixed allowlist classification only.')[0].split('\n').slice(1).join('\n');
-const calls=[],listeners={};
-const player={error:{code:2},addEventListener:(n,f)=>listeners[n]=f,play(){throw Error('must not play')},pause(){throw Error('must not pause')}};
+const calls=[],payloads=[],listeners={};
+const player={error:{code:2},readyState:3,networkState:2,currentTime:12.25,paused:false,muted:true,ended:false,localName:'video',playsInline:true,addEventListener:(n,f)=>listeners[n]=f,play(){throw Error('must not play')},pause(){throw Error('must not pause')}};
 Object.defineProperty(player,'src',{get(){throw Error('must not read source')},configurable:true});
 const document={querySelectorAll:()=>[player],addEventListener(){}};
-vm.runInNewContext(source,{document,window:{webkit:{messageHandlers:{phplusMedia:{postMessage:x=>calls.push(x.code)}}}},WeakSet,Array});
+vm.runInNewContext(source,{document,window:{webkit:{messageHandlers:{phplusMedia:{postMessage:x=>{calls.push(x.code);payloads.push(x)}}}}},WeakSet,Array});
 listeners.waiting();listeners.stalled();listeners.error();listeners.playing();
 assert.deepEqual(calls,['playbackWaiting','playbackStalled','playbackNetwork','playbackPlaying']);
-console.log('Passive streaming diagnostics: waiting/stalled/network/playing, no play/pause or source access: PASS');
+assert.equal(payloads[0].snapshot.ready,3);assert.equal(payloads[0].snapshot.network,2);
+assert.equal(payloads[0].snapshot.time,12.25);assert.equal(payloads[0].snapshot.paused,false);
+assert.equal(payloads[0].snapshot.inline,true);assert.equal(payloads[0].snapshot.error,2);
+assert(payloads.every(x=>Object.keys(x).join(',')==='code,snapshot'));
+console.log('Passive streaming diagnostics: waiting/stalled/network/playing, bounded numeric/boolean snapshots, no play/pause or source access: PASS');
 
 for (const name of ['src','currentSrc','initData','keySystem','textContent']) {
   Object.defineProperty(player,name,{get(){throw Error('must not inspect '+name)},configurable:true});
@@ -15,11 +19,17 @@ for (const name of ['src','currentSrc','initData','keySystem','textContent']) {
 const start=calls.length;
 for (const name of ['loadstart','canplay','play','pause','loadedmetadata','emptied','encrypted','waitingforkey']) listeners[name]({get initData(){throw Error('must not read DRM data')}});
 assert.deepEqual(calls.slice(start),['playbackLoadStart','playbackCanPlay','playbackPlay','playbackPause','playbackMetadata','playbackEmptied','playbackEncrypted','playbackWaitingForKey']);
+const extendedStart=calls.length;
+for(const name of ['durationchange','seeking','seeked','ratechange','suspend'])listeners[name]();
+assert.deepEqual(calls.slice(extendedStart),['playbackDuration','playbackSeeking','playbackSeeked','playbackRateChange','playbackSuspended']);
+player.currentTime=12.3;listeners.timeupdate();player.currentTime=12.4;listeners.timeupdate();player.currentTime=12.51;listeners.timeupdate();
+assert.equal(calls.filter(x=>x==='playbackTimeProgress').length,2,'timeupdate must be rate-limited by observable currentTime progress');
+assert.deepEqual(payloads.filter(x=>x.code==='playbackTimeProgress').map(x=>x.snapshot.time),[12.3,12.51]);
 player.webkitDisplayingFullscreen=true;listeners.webkitpresentationmodechanged();
 player.webkitDisplayingFullscreen=false;listeners.webkitpresentationmodechanged();
 assert.deepEqual(calls.slice(-2),['playbackWebkitFullscreenEnter','playbackWebkitFullscreenExit']);
 assert(!calls.some(x=>x.includes('http') || x.includes('PRIVATE')));
-console.log('Additional passive media events and DRM signals: no source/initData/key/content access: PASS');
+console.log('Additional passive media events, state transitions and throttled timeupdate: no source/initData/key/content access: PASS');
 
 const detailSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Fixed allowlist classification only.')[1].split('\n').slice(2).join('\n');
 const detailed=[], handlers={},docHandlers={};

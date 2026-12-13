@@ -1,3 +1,35 @@
+# phplus 1.8 (16) — Navigazione prevedibile e test streaming guidato
+
+La 1.8 parte dal riscontro reale su iOS 27.3: sia Browser phplus sia Browser pulito falliscono sul medesimo video, mentre altri browser sullo stesso iPhone lo riproducono. Non viene introdotta una nuova correzione speculativa al player e lo streaming non è dichiarato risolto. La priorità è acquisire una sequenza osservabile prima di attribuire una causa.
+
+## Swipe e ritorno ai portali
+
+Mentre un portale è visibile, `BrowserNavigationGestureScope` disabilita soltanto `interactiveContentPopGestureRecognizer` (quando disponibile) e `interactivePopGestureRecognizer` del navigation controller. Entrambi gli stati originali vengono conservati e ripristinati all’uscita. In entrambe le modalità `WKWebView.allowsBackForwardNavigationGestures` resta attivo: la cronologia WebKit conserva il suo comportamento edge standard, mentre slider, gallerie e caroselli non-edge restano ai recognizer del sito. phplus non installa un recognizer globale e non intercetta tutti gli swipe.
+
+Il ritorno alla scelta dei tre portali avviene soltanto con il comando esplicito **Portali**. I pulsanti Indietro/Avanti continuano a usare la cronologia della WebView. Le fixture coprono navigazione su più pagine, avanti/indietro, iframe e slider orizzontale; il comportamento tattile dal bordo richiede comunque conferma sull’iPhone reale.
+
+## Avvia test streaming
+
+Nel menu **⋯** del browser selezionare **Avvia test streaming prima di premere Play**, chiudere il pannello, riprodurre il video e attendere il blocco. Riaprire quindi il pannello, terminare la registrazione, revisionare il testo ed esportare il TXT. Il titolo e il menu indicano quando la registrazione è attiva e quale modalità è in uso.
+
+- **Browser phplus:** il test attiva temporaneamente la diagnostica JavaScript indipendentemente dalla vecchia preferenza nelle Impostazioni; non modifica gli esperimenti MMS/User-Agent già scelti.
+- **Browser pulito, percorso predefinito:** nessuno script e nessun handler JavaScript; sono registrati soltanto eventi nativi. Promise, eventi DOM, overlay e stati player restano **Non osservabili** e il rapporto è dichiarato incompleto.
+- **Browser pulito con consenso esplicito:** il toggle **Attiva temporaneamente diagnostica JavaScript** abilita gli stessi osservatori per la sola sessione. Al termine script e handler vengono rimossi per i documenti futuri; ricaricare per eliminare anche gli osservatori già inseriti nel documento corrente.
+
+La timeline include, quando raggiungibili, inizializzazione, `play()` e Promise originale, attivazione utente, `playing`, `pause`, `waiting`, `stalled`, `emptied`, `error`, `readyState`, `networkState`, `currentTime`, `timeupdate`, seeking, fullscreen, overlay nello stesso frame, MediaSource/ManagedMediaSource, HLS, EME/FairPlay come sola disponibilità API, iframe/Permissions Policy, terminazione del processo WebKit e risposte HTTP osservabili. Include inoltre la causa applicativa e il completamento di `closeAllMediaPresentations()` e `pauseAllMediaPlayback()` per background, blocco, chiusura e ritorno ai portali.
+
+Il report distingue dati osservati, assenti e non raggiungibili. Senza eventi player riporta **RAPPORTO INCOMPLETO**; un avvio, una schermata o un MP4 sintetico non equivalgono alla prova del servizio reale. La presenza di EME/HLS non dimostra supporto al contenuto o alla licenza. Un iframe cross-origin e gli overlay nativi WebKit possono restare non osservabili.
+
+## Privacy e limiti
+
+Il TXT è revisionabile prima dell’esportazione e non viene inviato automaticamente. Contiene soltanto categorie fisse e valori numerici/booleani consentiti: nessun URL completo, origine, nome o valore di cookie, credenziale, token, percorso, sorgente video, contenuto o chiave DRM. I conteggi di cookie non dimostrano login o autorizzazione. Nessun proxy remoto, estrazione di stream o aggiramento di DRM/controlli di accesso viene introdotto.
+
+Safari e gli altri browser possono offrire contesti, integrazioni e capacità differenti da una `WKWebView` incorporata; il solo fatto che quattro browser funzionino non identifica quale differenza sia determinante. Serve il report acquisito durante il guasto sul servizio reale. La 1.8 conserva bundle `com.phplus.app`, tre portali, login persistenti, Face ID, fotocamera/Face Scan, popup, fullscreen, privacy in background e dati durante l’aggiornamento.
+
+La pipeline macOS esegue i controlli statici, i test WebKit/lifecycle e soltanto dopo una build riuscita crea l’artifact **phplus-1.8**, verificando ARM64, iOS 17+, versione 1.8 build 16 e soltanto iPhone. L’audit storico è in `PHPLUS-1.7-AUDIT.md`; esiti e limiti della consegna corrente sono in `PHPLUS-1.8-REPORT.md`.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
 # phplus 1.7 (15) — Browser pulito di confronto e stabilità layout
 
 La 1.6 non ha risolto il problema video reale: la correzione fullscreen resta valida, ma non era sufficiente. La 1.7 non dichiara una nuova risoluzione speculativa. Introduce un confronto separato e misurabile fra WKWebView standard e Browser phplus.

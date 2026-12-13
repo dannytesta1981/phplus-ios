@@ -55,6 +55,7 @@ import AVFoundation
         XCTAssertTrue(view.configuration.websiteDataStore.isPersistent)
         XCTAssertTrue(view.configuration.websiteDataStore === phplusState.websiteDataStore, "Both comparison modes must use the same persistent store")
         XCTAssertTrue(view.configuration.allowsInlineMediaPlayback)
+        XCTAssertTrue(view.allowsBackForwardNavigationGestures)
         XCTAssertEqual(view.configuration.mediaTypesRequiringUserActionForPlayback, defaults.mediaTypesRequiringUserActionForPlayback)
         XCTAssertEqual(view.customUserAgent, WKWebView(frame: .zero, configuration: WKWebViewConfiguration()).customUserAgent)
         XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
@@ -136,6 +137,94 @@ import AVFoundation
         XCTAssertFalse(state.mediaSuspended)
         let preserved = try await view.evaluateJavaScript("window.cleanVolatile==='retained' && localStorage.getItem('cleanPersistent')==='retained'") as? Bool
         XCTAssertEqual(preserved, true)
+    }
+
+    func testGuidedNativeOnlyTestKeepsCleanBaselineAndMarksPlayerUnobservable() async throws {
+        let (state, window) = try await fixture(path: "/gesture-context", authorized: false)
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        state.startStreamingTest(useJavaScript: false)
+        XCTAssertTrue(state.streamingTest.isActive)
+        XCTAssertFalse(state.diagnosticScriptsWanted)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertTrue(state.streamingTest.report.contains("Modalità: Browser pulito"))
+        XCTAssertTrue(state.streamingTest.report.contains("RAPPORTO INCOMPLETO"))
+        XCTAssertTrue(state.streamingTest.report.contains("Non osservabili senza diagnostica JavaScript"))
+        state.backgrounded()
+        XCTAssertTrue(state.mediaSuspended)
+        XCTAssertTrue(state.streamingTest.report.contains("Interruzione richiesta da phplus: Passaggio in background"))
+        state.becameActive()
+        XCTAssertFalse(state.mediaSuspended)
+        state.stopStreamingTest()
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertTrue(state.streamingTest.report.contains("Registrazione terminata esplicitamente"))
+    }
+
+    func testExplicitInstrumentationCapturesProgressAndNativeCauseThenRemovesScripts() async throws {
+        let (state, window) = try await fixture(path: "/preview")
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        try await ready(view, path: "/preview")
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        state.startStreamingTest(useJavaScript: true)
+        XCTAssertTrue(state.diagnosticScriptsWanted)
+        XCTAssertEqual(view.configuration.userContentController.userScripts.count, 1)
+        try await waitFor {
+            (try? await view.evaluateJavaScript("!!window[Symbol.for('phplus.media-diagnostics.play')]")) as? Bool == true
+        }
+        let played = try await view.callAsyncJavaScript("""
+        const video=document.getElementById('preview');video.muted=true;
+        await Promise.race([video.play(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('guided preview timeout')),10000))]);
+        await new Promise(resolve=>setTimeout(resolve,450));
+        return !video.paused && video.currentTime>0;
+        """, arguments: [:], in: nil, contentWorld: .page) as? Bool
+        XCTAssertEqual(played, true)
+        try await waitFor { state.streamingTest.report.contains("osservato in almeno un evento timeupdate") }
+        XCTAssertTrue(state.streamingTest.report.contains("Promise di play() risolta"))
+        XCTAssertTrue(state.streamingTest.report.contains("readyState="))
+        XCTAssertFalse(state.streamingTest.report.contains("RAPPORTO INCOMPLETO"))
+        state.backgrounded()
+        XCTAssertTrue(state.streamingTest.report.contains("Interruzione richiesta da phplus: Passaggio in background"))
+        state.stopStreamingTest()
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        for privateValue in ["localhost", "https://", "preview.mp4"] {
+            XCTAssertFalse(state.streamingTest.report.contains(privateValue))
+        }
+        // Synthetic MP4 and DOM instrumentation only; no real-provider conclusion.
+    }
+
+    func testWebKitMultiStepHistoryIframeAndHorizontalSliderRemainUsable() async throws {
+        let (state, window) = try await fixture(path: "/navigation-one")
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        try await ready(view, path: "/navigation-one")
+        view.load(URLRequest(url: URL(string: "https://localhost:8843/navigation-two")!))
+        try await ready(view, path: "/navigation-two")
+        XCTAssertTrue(view.canGoBack)
+        view.goBack()
+        try await ready(view, path: "/navigation-one")
+        XCTAssertTrue(view.canGoForward)
+        view.goForward()
+        try await ready(view, path: "/navigation-two")
+
+        view.load(URLRequest(url: URL(string: "https://localhost:8843/gesture-context")!))
+        try await ready(view, path: "/gesture-context")
+        let result = try await view.evaluateJavaScript("""
+        const slider=document.getElementById('horizontalSlider');
+        slider.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,pointerId:1,clientX:240}));
+        slider.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerId:1,clientX:40}));
+        slider.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1,clientX:40}));
+        const frame=document.querySelector('iframe');
+        return {moves:window.sliderMoves,ended:window.sliderEnded,frames:document.querySelectorAll('iframe').length,
+          autoplay:(frame.getAttribute('allow')||'').includes('autoplay'),
+          encrypted:(frame.getAttribute('allow')||'').includes('encrypted-media')};
+        """) as? [String: Any]
+        XCTAssertEqual(result?["moves"] as? Int, 1)
+        XCTAssertEqual(result?["ended"] as? Bool, true)
+        XCTAssertEqual(result?["frames"] as? Int, 1)
+        XCTAssertEqual(result?["autoplay"] as? Bool, true)
+        XCTAssertEqual(result?["encrypted"] as? Bool, true)
+        // Synthetic DOM gestures plus real WebKit history; no physical edge swipe.
     }
 
     func testCapturePermissionUsesWebKitPromptWithoutAutomaticGrant() async throws {

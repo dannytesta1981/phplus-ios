@@ -141,6 +141,34 @@ import WebKit
         XCTAssertEqual(state.initialLoadCount, 1)
         // Synthetic MP4 fixture, no real stream/service, sound or DRM assertion.
     }
+    func testPhplusMultiStepHistoryKeepsWebKitNavigationSeparateFromPortalExit() async throws {
+        let (state, window) = try await fixture()
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        XCTAssertTrue(view.allowsBackForwardNavigationGestures)
+        func waitForPath(_ path: String) async throws {
+            for _ in 0..<200 {
+                if !view.isLoading,
+                   (try? await view.evaluateJavaScript("document.readyState==='complete' && location.pathname==='\(path)' && !!document.getElementById('fixtureReady')")) as? Bool == true { return }
+                try await Task.sleep(nanoseconds:50_000_000)
+            }
+            throw NSError(domain: "HistoryFixtureTimeout", code: 18)
+        }
+        try await waitForPath("/dashboard")
+        view.load(URLRequest(url: URL(string: "https://localhost:8843/navigation-one")!))
+        try await waitForPath("/navigation-one")
+        view.load(URLRequest(url: URL(string: "https://localhost:8843/navigation-two")!))
+        try await waitForPath("/navigation-two")
+        XCTAssertTrue(view.canGoBack)
+        state.navigateBack()
+        try await waitForPath("/navigation-one")
+        XCTAssertTrue(view.canGoForward)
+        state.navigateForward()
+        try await waitForPath("/navigation-two")
+        XCTAssertTrue(state.view === view)
+        XCTAssertFalse(state.recoveryVisible, "WebKit history must not be confused with the explicit Portali command")
+    }
+
     func testStreamingReportOmitsOriginsAndRecordsNativeSuspension() async throws {
         let (state, window) = try await fixture()
         defer { state.dispose(); window.isHidden = true }
@@ -279,8 +307,79 @@ import WebKit
         XCTAssertTrue(state.view === view)
     }
 
-    func testNativeFullContentBackGestureIsScopedWhileEdgeAndButtonsRemainAvailable() async throws {
-        guard #available(iOS 26.0, *) else { throw XCTSkip("Full-content pop API requires iOS 26") }
+    func testGuidedReportKeepsCumulativePlayerEvidenceWhenTimelineRolls() {
+        let recorder = StreamingTestRecorder(browser: .clean)
+        recorder.start(instrumentation: true)
+        XCTAssertTrue(recorder.report.contains("RAPPORTO INCOMPLETO"))
+        recorder.record("STREAMING", "Evento sintetico", tag: "playbackPlaying")
+        recorder.record("STREAMING", "Avanzamento sintetico", tag: "playbackTimeProgress")
+        for _ in 0..<600 { recorder.record("WEBKIT", "Evento sintetico di rotazione") }
+        recorder.stop()
+        XCTAssertEqual(recorder.events.count, 500)
+        XCTAssertTrue(recorder.report.contains("eventi player: 2"))
+        XCTAssertTrue(recorder.report.contains("osservato in almeno un evento timeupdate"))
+        XCTAssertFalse(recorder.report.contains("RAPPORTO INCOMPLETO"))
+    }
+
+    func testSnapshotSchemaRejectsHostileStringsNumbersAndNonBooleanValues() {
+        let detail = MediaDiagnostics.snapshotDetail(from: [
+            "code": "playbackPause",
+            "snapshot": [
+                "ready": 4, "network": 2, "error": 0, "time": 12.345,
+                "paused": NSNumber(value: true), "muted": NSNumber(value: 1),
+                "inline": "https://PRIVATE.invalid/?token=SECRET",
+                "fullscreen": false, "hidden": false,
+                "unexpected": "PRIVATE_DO_NOT_EXPORT"
+            ]
+        ])
+        XCTAssertTrue(detail.contains("readyState=4"))
+        XCTAssertTrue(detail.contains("networkState=2"))
+        XCTAssertTrue(detail.contains("currentTime=12.35s"))
+        XCTAssertTrue(detail.contains("pausa=sì"))
+        XCTAssertFalse(detail.contains("muto="), "Numeric 1 is not an accepted boolean")
+        for privateValue in ["PRIVATE", "SECRET", "https://", "unexpected"] {
+            XCTAssertFalse(detail.contains(privateValue))
+        }
+        let invalid = MediaDiagnostics.snapshotDetail(from: ["snapshot": [
+            "ready": 99, "network": -2, "error": 8, "time": Double.infinity,
+            "paused": "true", "hidden": 1
+        ]])
+        XCTAssertEqual(invalid, "")
+    }
+
+    func testGuidedPhplusRecorderIsIndependentFromLegacyPreferenceAndRedactsSnapshots() async throws {
+        let (state, window) = try await fixture(diagnostics: false)
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view); try await ready(view)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        state.startStreamingTest()
+        XCTAssertTrue(state.streamingTest.isActive)
+        XCTAssertTrue(state.diagnosticScriptsWanted)
+        XCTAssertEqual(view.configuration.userContentController.userScripts.count, 1)
+        _ = try await view.evaluateJavaScript("""
+        const video=document.createElement('video');document.body.appendChild(video);
+        Object.defineProperty(video,'currentTime',{value:0.4,writable:true});
+        video.dispatchEvent(new Event('playing'));video.dispatchEvent(new Event('timeupdate'));true;
+        """)
+        for _ in 0..<100 {
+            if state.streamingTest.report.contains("osservato in almeno un evento timeupdate") { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(state.streamingTest.report.contains("Modalità: Browser phplus"))
+        XCTAssertTrue(state.streamingTest.report.contains("Riproduzione avviata"))
+        XCTAssertTrue(state.streamingTest.report.contains("Avanzamento currentTime osservato"))
+        XCTAssertFalse(state.streamingTest.report.contains("RAPPORTO INCOMPLETO"))
+        state.retainedCoordinator?.suspendCapture(reason: "Ritorno esplicito alla scelta dei portali")
+        XCTAssertTrue(state.streamingTest.report.contains("Ritorno esplicito alla scelta dei portali"))
+        state.stopStreamingTest()
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertTrue(state.streamingEvents.isEmpty, "Guided session must not require or populate the legacy report")
+        for privateValue in ["localhost", "https://", "PRIVATE"] {
+            XCTAssertFalse(state.streamingTest.report.contains(privateValue))
+        }
+    }
+
+    func testNativePortalPopGesturesAreScopedWhileHistoryButtonsRemainAvailable() async throws {
         for _ in 0..<200 {
             if UIApplication.shared.applicationState == .active { break }
             try await Task.sleep(nanoseconds:100_000_000)
@@ -290,9 +389,10 @@ import WebKit
         nav.loadViewIfNeeded()
         let page=UIHostingController(rootView:Text("Synthetic portal").background(BrowserNavigationGestureScope().frame(width:0,height:0)))
         nav.pushViewController(page,animated:false)
-        let full=try XCTUnwrap(nav.interactiveContentPopGestureRecognizer)
+        var full: UIGestureRecognizer?
+        if #available(iOS 26.0, *) { full = nav.interactiveContentPopGestureRecognizer }
         let edge=try XCTUnwrap(nav.interactivePopGestureRecognizer)
-        full.isEnabled=true; edge.isEnabled=true
+        full?.isEnabled=true; edge.isEnabled=true
         let window=UIWindow(windowScene:scene); window.frame=CGRect(x:0,y:0,width:390,height:844);window.rootViewController=nav
         window.makeKeyAndVisible(); nav.view.layoutIfNeeded()
         defer { window.isHidden=true }
@@ -304,23 +404,26 @@ import WebKit
         var scope:BrowserNavigationGestureController?
         for _ in 0..<200 {
             scope=findScope(page)
-            if scope != nil && !full.isEnabled { break }
+            if scope != nil && !edge.isEnabled && full?.isEnabled != true { break }
             try await Task.sleep(nanoseconds:50_000_000)
         }
         let controller=try XCTUnwrap(scope)
-        XCTAssertFalse(full.isEnabled,"The full-content recognizer must be disabled through the actual SwiftUI embedding")
-        XCTAssertTrue(edge.isEnabled,"The public leading-edge recognizer is unchanged")
-        full.isEnabled=true // A container/layout update can re-enable its recognizer.
+        if #available(iOS 26.0, *) {
+            XCTAssertFalse(full?.isEnabled ?? true,"The full-content recognizer must be disabled through the actual SwiftUI embedding")
+        }
+        XCTAssertFalse(edge.isEnabled,"The leading-edge recognizer must not pop the portal destination")
+        full?.isEnabled=true; edge.isEnabled=true // Container updates may re-enable recognizers.
         controller.requestUpdate()
-        XCTAssertFalse(full.isEnabled)
+        XCTAssertFalse(full?.isEnabled ?? false)
+        XCTAssertFalse(edge.isEnabled)
         controller.beginAppearanceTransition(false,animated:false); controller.endAppearanceTransition()
-        XCTAssertTrue(full.isEnabled,"Leaving the browser restores the state captured on entry")
-        XCTAssertTrue(edge.isEnabled)
+        XCTAssertTrue(full?.isEnabled ?? true,"Leaving the browser restores full-content state captured on entry")
+        XCTAssertTrue(edge.isEnabled,"Leaving the browser restores leading-edge state captured on entry")
         controller.beginAppearanceTransition(true,animated:false); controller.endAppearanceTransition()
-        XCTAssertFalse(full.isEnabled)
-        XCTAssertTrue(edge.isEnabled)
+        XCTAssertFalse(full?.isEnabled ?? false)
+        XCTAssertFalse(edge.isEnabled)
         let popped=nav.popViewController(animated:false)
-        XCTAssertTrue(popped === page,"Explicit native Back remains available")
+        XCTAssertTrue(popped === page,"Explicit native Back and the Portali action remain available")
         XCTAssertEqual(nav.viewControllers.count,1)
         // Real UIKit recognizers/SwiftUI containment; no physical swipe/site test.
     }

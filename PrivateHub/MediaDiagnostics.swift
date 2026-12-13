@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import WebKit
 
 // Public WebKit playback setting, applied before creating root and popup views.
@@ -131,6 +132,19 @@ enum MediaDiagnostics {
         "playbackPause": ("STREAMING", "Player in pausa; confronta gli eventi APP MEDIA per verificare un intervento di phplus"),
         "playbackMetadata": ("STREAMING", "Metadati del media caricati"),
         "playbackEmptied": ("STREAMING", "Sorgente del player azzerata o sostituita"),
+        "playbackTimeProgress": ("STREAMING", "Avanzamento currentTime osservato"),
+        "playbackDuration": ("PLAYER STATO", "Durata del media cambiata o divenuta disponibile"),
+        "playbackSeeking": ("PLAYER STATO", "Ricerca/seeking nel media iniziata"),
+        "playbackSeeked": ("PLAYER STATO", "Ricerca/seeking nel media completata"),
+        "playbackRateChange": ("PLAYER STATO", "Velocità di riproduzione cambiata"),
+        "playbackSuspended": ("STREAMING", "Evento suspend del caricamento media; non equivale a una pausa nativa phplus"),
+        "diagnosticInstalled": ("DIAGNOSTICA", "Osservatori JavaScript installati in questo frame; non dimostra che il player sia nello stesso contesto"),
+        "policyAutoplayAllowed": ("POLICY PLAYER", "Permissions Policy consente autoplay in questo frame; il gesto utente può comunque essere richiesto"),
+        "policyAutoplayDenied": ("POLICY PLAYER", "Permissions Policy del documento limita autoplay in questo frame"),
+        "policyEncryptedAllowed": ("POLICY PLAYER", "Permissions Policy consente encrypted-media; non verifica licenze o FairPlay"),
+        "policyEncryptedDenied": ("POLICY PLAYER", "Permissions Policy del documento limita encrypted-media"),
+        "policyFullscreenAllowed": ("POLICY PLAYER", "Permissions Policy consente fullscreen in questo frame"),
+        "policyFullscreenDenied": ("POLICY PLAYER", "Permissions Policy del documento limita fullscreen"),
         "playbackEncrypted": ("PLAYER", "Il player segnala contenuto cifrato; nessun dato o chiave intercettato"),
         "playbackWaitingForKey": ("PLAYER", "Il player segnala attesa della chiave DRM; nessun tentativo di aggiramento"),
         "playbackGestureDenied": ("PLAYER", "Promise rifiutata con NotAllowedError: possibile gesto utente, policy o consenso. Non attribuisce la causa al solo video"),
@@ -158,4 +172,30 @@ enum MediaDiagnostics {
         "promiseError": ("ERRORE JAVASCRIPT", "Promise non gestita nel sito (contenuto omesso)"),
         "instrumentationUnavailable": ("DIAGNOSTICA", "Impossibile osservare getUserMedia; funzionalità originale conservata")
     ]
+
+    // Accept only a fixed numeric/boolean schema from JavaScript. Site-provided
+    // strings never enter the report, even if a compromised page forges a message.
+    static func snapshotDetail(from body: [String: Any]) -> String {
+        guard let snapshot = body["snapshot"] as? [String: Any] else { return "" }
+        func integer(_ key: String, range: ClosedRange<Int>) -> Int? {
+            guard let value = (snapshot[key] as? NSNumber)?.intValue else { return nil }
+            return range.contains(value) ? value : nil
+        }
+        func boolean(_ key: String) -> Bool? {
+            guard let raw = snapshot[key], CFGetTypeID(raw as CFTypeRef) == CFBooleanGetTypeID(),
+                  let value = raw as? Bool else { return nil }
+            return value
+        }
+        var parts: [String] = []
+        if let ready = integer("ready", range: 0...4) { parts.append("readyState=\(ready)") }
+        if let network = integer("network", range: 0...3) { parts.append("networkState=\(network)") }
+        if let error = integer("error", range: 0...4) { parts.append("errore=\(error)") }
+        if let time = (snapshot["time"] as? NSNumber)?.doubleValue, time.isFinite, time >= 0, time <= 86_400 {
+            parts.append(String(format: "currentTime=%.2fs", time))
+        }
+        for (key, label) in [("paused", "pausa"), ("muted", "muto"), ("ended", "terminato"), ("inline", "inline"), ("fullscreen", "fullscreen"), ("hidden", "documento nascosto")] {
+            if let value = boolean(key) { parts.append(label + "=" + (value ? "sì" : "no")) }
+        }
+        return parts.isEmpty ? "" : "; stato " + parts.joined(separator: ", ")
+    }
 }

@@ -1,9 +1,8 @@
 import SwiftUI
 import UIKit
 
-// Scope only the public, full-content navigation-controller gesture. WebKit's
-// own history swipe is disabled separately. Never replace gesture delegates or
-// touch recognizers installed by the site / WKWebView scroll view.
+// Disable only UIKit/SwiftUI navigation-controller pop gestures while a portal
+// is visible. WKWebView and the site's own recognizers are never replaced.
 struct BrowserNavigationGestureScope: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> BrowserNavigationGestureController {
         BrowserNavigationGestureController()
@@ -17,8 +16,10 @@ struct BrowserNavigationGestureScope: UIViewControllerRepresentable {
 }
 
 @MainActor final class BrowserNavigationGestureController: UIViewController {
-    private weak var ownedGesture: UIGestureRecognizer?
-    private var originalEnabled: Bool?
+    private weak var ownedContentGesture: UIGestureRecognizer?
+    private weak var ownedEdgeGesture: UIGestureRecognizer?
+    private var originalContentEnabled: Bool?
+    private var originalEdgeEnabled: Bool?
     private var visible = false
 
     override func loadView() {
@@ -53,23 +54,35 @@ struct BrowserNavigationGestureScope: UIViewControllerRepresentable {
         visible = false
         releaseGesture()
     }
-    func requestUpdate() {
-        guard visible, viewIfLoaded?.window != nil else { return }
-        if #available(iOS 26.0, *), let gesture = navigationController?.interactiveContentPopGestureRecognizer {
-            if ownedGesture !== gesture {
-                releaseGesture()
-                ownedGesture = gesture
-                originalEnabled = gesture.isEnabled
-            }
-            if gesture.isEnabled { gesture.isEnabled = false }
+    private func disable(_ gesture: UIGestureRecognizer?, owned: inout UIGestureRecognizer?, original: inout Bool?) {
+        guard let gesture else { return }
+        if owned !== gesture {
+            owned = gesture
+            original = gesture.isEnabled
         }
-        // interactivePopGestureRecognizer (leading-edge only) is untouched.
+        if gesture.isEnabled { gesture.isEnabled = false }
+    }
+    func requestUpdate() {
+        guard visible, viewIfLoaded?.window != nil, let navigationController else { return }
+        if #available(iOS 26.0, *) {
+            disable(navigationController.interactiveContentPopGestureRecognizer,
+                    owned: &ownedContentGesture, original: &originalContentEnabled)
+        }
+        // On iOS 27.3 this leading-edge recognizer otherwise pops the SwiftUI
+        // destination and returns to portal selection. Disable it explicitly.
+        disable(navigationController.interactivePopGestureRecognizer,
+                owned: &ownedEdgeGesture, original: &originalEdgeEnabled)
     }
     func releaseGesture() {
-        if let gesture = ownedGesture, let previous = originalEnabled {
+        if let gesture = ownedContentGesture, let previous = originalContentEnabled {
             gesture.isEnabled = previous
         }
-        ownedGesture = nil
-        originalEnabled = nil
+        if let gesture = ownedEdgeGesture, let previous = originalEdgeEnabled {
+            gesture.isEnabled = previous
+        }
+        ownedContentGesture = nil
+        ownedEdgeGesture = nil
+        originalContentEnabled = nil
+        originalEdgeEnabled = nil
     }
 }

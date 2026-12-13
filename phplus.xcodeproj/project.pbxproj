@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0C17A0010000000000000001 /* CleanBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C17A0020000000000000001 /* CleanBrowser.swift */; };
 		0C17A0010000000000000002 /* CleanBrowserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C17A0020000000000000002 /* CleanBrowserTests.swift */; };
+		0C18A0010000000000000001 /* StreamingTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C18A0020000000000000001 /* StreamingTest.swift */; };
 		96833C4E68089F010CCBC66C /* BrowserNavigationGestures.swift in Sources */ = {isa = PBXBuildFile; fileRef = A77338522DAD30EE8C199962 /* BrowserNavigationGestures.swift */; };
 		08E61255E4961ECA423C3F1B /* LifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87015AF8829D0C729A056706 /* LifecycleTests.swift */; };
 		15F405F6F4B0A6DA1D837274 /* MediaPrivacy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8939D2128E66DB4752799E47 /* MediaPrivacy.swift */; };
@@ -41,6 +42,7 @@
 /* Begin PBXFileReference section */
 		0C17A0020000000000000001 /* CleanBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanBrowser.swift; sourceTree = "<group>"; };
 		0C17A0020000000000000002 /* CleanBrowserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CleanBrowserTests.swift; sourceTree = "<group>"; };
+		0C18A0020000000000000001 /* StreamingTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StreamingTest.swift; sourceTree = "<group>"; };
 		A77338522DAD30EE8C199962 /* BrowserNavigationGestures.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrowserNavigationGestures.swift; sourceTree = "<group>"; };
 		38AF2FA833530D7DCF9C2ACE /* WebsiteData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteData.swift; sourceTree = "<group>"; };
 		455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebNavigationPolicy.swift; sourceTree = "<group>"; };
@@ -99,6 +101,7 @@
 				78E2E3432BA1EFD1FF148867 /* PrivateHubApp.swift */,
 				752FFA46F9757FDB5A960EBF /* Restoration.swift */,
 				F6DA313981058CFFC90A868F /* SecurityController.swift */,
+				0C18A0020000000000000001 /* StreamingTest.swift */,
 				71E371FB53560E95373DCEC4 /* SystemBrowser.swift */,
 				455D27C372BB78902E58F84F /* WebNavigationPolicy.swift */,
 				38AF2FA833530D7DCF9C2ACE /* WebsiteData.swift */,
@@ -229,6 +232,7 @@
 				524CF0537B549E50ECD1F689 /* PrivateHubApp.swift in Sources */,
 				5BA08D3AA11CD531A95B8948 /* Restoration.swift in Sources */,
 				593B8E92FE438FAB2A3A7FE8 /* SecurityController.swift in Sources */,
+				0C18A0010000000000000001 /* StreamingTest.swift in Sources */,
 				A24FE653ECD659974FA0E0B3 /* SystemBrowser.swift in Sources */,
 				6C80712206C3C0CFF794524B /* WebNavigationPolicy.swift in Sources */,
 				946FCEB7754499807D4C12E8 /* WebsiteData.swift in Sources */,
@@ -316,7 +320,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 15;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -338,7 +342,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.7;
+				MARKETING_VERSION = 1.8;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_BUNDLE_IDENTIFIER = com.phplus.app;
@@ -389,7 +393,7 @@
 				CODE_SIGNING_ALLOWED = NO;
 				CODE_SIGN_STYLE = Manual;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 15;
+				CURRENT_PROJECT_VERSION = 16;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
@@ -417,7 +421,7 @@
 				INFOPLIST_KEY_UIApplicationSupportsDocumentBrowser = NO;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
-				MARKETING_VERSION = 1.7;
+				MARKETING_VERSION = 1.8;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

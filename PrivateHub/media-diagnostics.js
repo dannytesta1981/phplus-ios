@@ -8,6 +8,7 @@
   };
   const known = new Set(['NotAllowedError','SecurityError','NotFoundError','NotReadableError','OverconstrainedError','AbortError','TypeError']);
   const reportContext = () => {
+    emit('diagnosticInstalled');
     emit(window.isSecureContext ? 'secure' : 'insecure');
     emit(navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function' ? 'available' : 'unavailable');
     const policy = document.permissionsPolicy || document.featurePolicy;
@@ -15,6 +16,9 @@
     try {
       emit(policy.allowsFeature('camera') ? 'policyCameraAllowed' : 'policyCameraDenied');
       if (!policy.allowsFeature('microphone')) emit('policyMicDenied');
+      emit(policy.allowsFeature('autoplay') ? 'policyAutoplayAllowed' : 'policyAutoplayDenied');
+      emit(policy.allowsFeature('encrypted-media') ? 'policyEncryptedAllowed' : 'policyEncryptedDenied');
+      emit(policy.allowsFeature('fullscreen') ? 'policyFullscreenAllowed' : 'policyFullscreenDenied');
     } catch (_) { emit('policyUnknown'); }
   };
   reportContext();
@@ -56,7 +60,26 @@
   window[installed] = true;
   if (typeof document.querySelectorAll !== 'function') return;
   const seen = new WeakSet();
-  const emit = code => { try { window.webkit.messageHandlers.phplusMedia.postMessage({code}); } catch (_) {} };
+  const emit = (code, element) => {
+    try {
+      const message = {code};
+      if (element) {
+        message.snapshot = {
+          ready: Number.isInteger(element.readyState) ? element.readyState : -1,
+          network: Number.isInteger(element.networkState) ? element.networkState : -1,
+          time: Number.isFinite(element.currentTime) ? element.currentTime : -1,
+          paused: element.paused === true,
+          muted: element.muted === true,
+          ended: element.ended === true,
+          inline: element.localName === 'video' ? element.playsInline === true : null,
+          fullscreen: document.fullscreenElement === element || element.webkitDisplayingFullscreen === true,
+          hidden: document.visibilityState === 'hidden',
+          error: Number.isInteger(element.error?.code) ? element.error.code : 0
+        };
+      }
+      window.webkit.messageHandlers.phplusMedia.postMessage(message);
+    } catch (_) {}
+  };
   const attach = node => {
     if (!node || typeof node.querySelectorAll !== 'function') return;
     const media = Array.from(node.querySelectorAll('video,audio'));
@@ -64,14 +87,22 @@
     for (const element of media) {
       if (seen.has(element)) continue;
       seen.add(element);
-      for (const [name, code] of [['loadstart','playbackLoadStart'],['canplay','playbackCanPlay'],['play','playbackPlay'],['pause','playbackPause'],['loadedmetadata','playbackMetadata'],['emptied','playbackEmptied'],['encrypted','playbackEncrypted'],['waitingforkey','playbackWaitingForKey']]) {
-        element.addEventListener(name, () => emit(code));
+      for (const [name, code] of [['loadstart','playbackLoadStart'],['canplay','playbackCanPlay'],['play','playbackPlay'],['pause','playbackPause'],['loadedmetadata','playbackMetadata'],['emptied','playbackEmptied'],['encrypted','playbackEncrypted'],['waitingforkey','playbackWaitingForKey'],['durationchange','playbackDuration'],['seeking','playbackSeeking'],['seeked','playbackSeeked'],['ratechange','playbackRateChange'],['suspend','playbackSuspended']]) {
+        element.addEventListener(name, () => emit(code, element));
       }
-      element.addEventListener('webkitpresentationmodechanged', () => emit(element.webkitDisplayingFullscreen === true ? 'playbackWebkitFullscreenEnter' : 'playbackWebkitFullscreenExit'));
-      element.addEventListener('playing', () => emit('playbackPlaying'));
-      element.addEventListener('waiting', () => emit('playbackWaiting'));
-      element.addEventListener('stalled', () => emit('playbackStalled'));
-      element.addEventListener('error', () => emit(({1:'playbackAborted',2:'playbackNetwork',3:'playbackDecode',4:'playbackUnsupported'})[element.error && element.error.code] || 'playbackUnknown'));
+      let lastProgress = -1;
+      element.addEventListener('timeupdate', () => {
+        const time = Number.isFinite(element.currentTime) ? element.currentTime : -1;
+        if (time >= 0 && Math.abs(time - lastProgress) >= 0.2) {
+          lastProgress = time;
+          emit('playbackTimeProgress', element);
+        }
+      });
+      element.addEventListener('webkitpresentationmodechanged', () => emit(element.webkitDisplayingFullscreen === true ? 'playbackWebkitFullscreenEnter' : 'playbackWebkitFullscreenExit', element));
+      element.addEventListener('playing', () => emit('playbackPlaying', element));
+      element.addEventListener('waiting', () => emit('playbackWaiting', element));
+      element.addEventListener('stalled', () => emit('playbackStalled', element));
+      element.addEventListener('error', () => emit(({1:'playbackAborted',2:'playbackNetwork',3:'playbackDecode',4:'playbackUnsupported'})[element.error && element.error.code] || 'playbackUnknown', element));
     }
   };
   attach(document);

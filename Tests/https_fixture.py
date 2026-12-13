@@ -75,6 +75,15 @@ class Fixture(BaseHTTPRequestHandler):
                 </script>'''
             elif self.path == '/profile-player':
                 extra='<video id="profileVideo" muted playsinline preload="auto" src="/profile-video.mp4"></video>'
+            elif self.path == '/gesture-context':
+                extra='''<iframe title="Synthetic media policy frame" allow="autoplay; encrypted-media; fullscreen" src="/diagnostic-frame"></iframe>
+                <div id="horizontalSlider" style="width:320px;height:80px;touch-action:pan-y;background:#ddd">Synthetic horizontal slider</div>
+                <script>
+                window.sliderMoves=0;window.sliderEnded=false;
+                const slider=document.getElementById('horizontalSlider');
+                slider.addEventListener('pointermove',()=>window.sliderMoves++);
+                slider.addEventListener('pointerup',()=>window.sliderEnded=true);
+                </script>'''
             elif self.path == '/preview':
                 extra='''<video id="preview" muted playsinline loop preload="auto" src="/preview.mp4"></video>'''
             body=('''<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p id="fixtureReady">Synthetic phplus test fixture</p>'''+extra+'''<div style="height:5000px">Scroll test</div></body></html>''').encode()

@@ -16,6 +16,8 @@ assert(app.includes('WKWebsiteDataStore') || app.includes('configuration.website
 assert(app.includes('guard !coordinator.isMediaPresentationTransitioning else'), 'Fullscreen detach must not trigger privacy suspension');
 assert(app.includes('$0.fullscreenState != .notInFullscreen'), 'All native WebKit fullscreen transition states must be covered');
 assert(app.includes('videoDiagnosticsEnabled: Bool = false'), 'Video diagnostics must be disabled by default');
-assert(app.includes('guard state.videoDiagnosticsEnabled, message.name == "phplusMedia"'), 'Disabled diagnostics must discard script messages');
+assert(app.includes('guard message.name == "phplusMedia", state.diagnosticScriptsWanted,'), 'Disabled diagnostics must discard script messages');
+assert(app.includes('videoDiagnosticsEnabled || (streamingTest.isActive && streamingTest.instrumentationEnabled)'), 'Guided phplus diagnostics must be session-scoped and independent from the legacy preference');
+assert(app.includes('MediaDiagnostics.snapshotDetail(from: body)'), 'Native reports must use the fixed numeric/boolean snapshot schema');
 console.log('Face Scan regression boundaries: no AgeKey interception, no persistent playback veto, no visibility media hook, per-origin prompt retained: PASS. No physical capture test.');
 console.log('Playback initialization boundary: native fullscreen detach cannot call privacy suspension; opt-in diagnostics default off: PASS');
