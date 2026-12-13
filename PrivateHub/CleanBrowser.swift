@@ -259,6 +259,7 @@ struct CleanBrowserView: UIViewRepresentable {
             webView.translatesAutoresizingMaskIntoConstraints = false
             webView.navigationDelegate = self
             webView.uiDelegate = self
+            WebSessionRegistry.shared.applyWebInspector(to: webView)
             // UIKit/SwiftUI portal-pop gestures are disabled by the scoped view.
             // WebKit's own back/forward history and site gestures remain intact.
             webView.allowsBackForwardNavigationGestures = true
@@ -403,7 +404,7 @@ struct CleanBrowserView: UIViewRepresentable {
                   let code = body["code"] as? String,
                   let detail = MediaDiagnostics.messages[code] else { return }
             let frame = message.frameInfo.isMainFrame ? "principale" : "incorporato"
-            let safeDetail = detail.1 + MediaDiagnostics.snapshotDetail(from: body)
+            let safeDetail = detail.1 + MediaDiagnostics.snapshotDetail(from: body) + MediaDiagnostics.selectionDetail(from: body)
             state.recordStreaming(detail.0, "[\(frame)] " + safeDetail, tag: code)
         }
 

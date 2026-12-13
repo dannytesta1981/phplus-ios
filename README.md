@@ -1,3 +1,42 @@
+# phplus 1.8.1 (17) — Diagnosi della sorgente su evidenze reali
+
+La 1.8.1 parte dal rapporto 1.8 acquisito su iPhone con iOS 27.3. La sequenza mostra otto cicli di sostituzione/selezione della sorgente, `play()`, `waiting`, `loadstart`, rifiuto `NotSupportedError` ed errore media 4 prima di metadati, `canplay`, `playing` o avanzamento. Il primo errore non è preceduto da `pauseAllMediaPlayback` o `closeAllMediaPresentations` dell’app. Questi dati escludono il solo gesto/autoplay, un overlay HTML o un comando nativo come spiegazione sufficiente, ma **non identificano ancora MIME, codec, percorso MSE/MMS/HLS, risposta media o DRM effettivo**.
+
+Di conseguenza questa versione amplia la diagnostica invece di introdurre un fallback HLS, un cambio di profilo o una modifica MMS non motivati. La causa immediata osservata è una sorgente rifiutata prima dei metadati; la causa radice resta **Non osservabile** finché un nuovo test 1.8.1 sul servizio reale non acquisisce gli eventi aggiunti. Lo streaming non è dichiarato risolto.
+
+## Diagnostica sorgente, formati, EME e HTTP
+
+Con **Avvia test streaming**, la modalità JavaScript esplicita aggiunge agli eventi 1.8:
+
+- classificazione di container, MIME e codec tramite enum/bitmask; controlli del sito e campioni fissi con `canPlayType()` e `isTypeSupported()`;
+- schema della sorgente limitato a classi come HTTPS, HTTP, blob, data, MediaStream o altro, e formato dedotto soltanto dal suffisso;
+- creazione di oggetti MediaSource/ManagedMediaSource/Blob, `sourceopen`/`sourceclose`/`sourceended` ed esito di `addSourceBuffer`, senza leggere bytes;
+- richieste `requestMediaKeySystemAccess`, `setMediaKeys`, `generateRequest` e `update` con soli esiti/categorie, senza initData, licenze o chiavi;
+- classi HTTP e iniziatore da `PerformanceResourceTiming.responseStatus`, quando disponibile, senza nomi risorsa;
+- correlazione nella stessa timeline monotonic e copertura esplicita **Non osservabile** per ogni gruppo senza eventi.
+
+Le API osservate conservano receiver, argomenti, valori di ritorno e Promise originali. Poiché alcuni prototipi vengono temporaneamente avvolti, i test sintetici non dimostrano l’assenza di ogni effetto di timing sul sito reale: il confronto nel Browser pulito senza JavaScript resta necessario. Il Content-Type della risposta, la rete media nativa, gli iframe non raggiunti e i contesti protetti possono restare non osservabili. La presenza di HLS, MMS o EME non dimostra che il servizio offra o autorizzi un percorso compatibile.
+
+Il **Browser pulito predefinito resta senza script e senza handler**. Solo il toggle esplicito del test installa temporaneamente la diagnostica; al termine vengono rimossi script/handler per i documenti futuri e occorre ricaricare per eliminare gli osservatori già inseriti nel documento corrente.
+
+## Web Inspector opzionale
+
+**Impostazioni → Web Inspector → Consenti ispezione locale** richiede una seconda conferma. `WKWebView.isInspectable` è `false` all’avvio, non viene salvato tra gli avvii e non viene attivato dal test streaming. Dopo il consenso viene applicato a WebView root e popup esistenti/future in entrambe le modalità. Safari su un Mac autorizzato può mostrare contenuti e dati di sessione: attivare solo per la diagnosi e disattivare al termine. L’opzione non installa script e non modifica player o permessi.
+
+## Vincoli conservati
+
+Navigazione, swipe e layout della 1.8 non sono stati modificati; `BrowserNavigationGestures.swift` è invariato. Restano bundle `com.phplus.app`, tre portali, cookie/dati persistenti, login, Face ID, fotocamera/Face Scan, popup, fullscreen e privacy in background. Nessuna cancellazione dati è richiesta per l’aggiornamento.
+
+Il TXT è revisionabile prima dell’esportazione, resta locale e non contiene URL, origini, cookie, token, password, key system grezzi, licenze o contenuti. Nessun proxy, estrazione di stream, invio a server esterni o aggiramento DRM/controlli di accesso è introdotto. Il rapporto utente originale non è incluso nel repository.
+
+## Verifica e build
+
+La pipeline esegue sette suite JavaScript/statiche, i test WebKit/lifecycle su simulatore e soltanto dopo una build riuscita crea **phplus-1.8.1**, verificando ARM64, iOS 17+, versione 1.8.1 build 17 e soltanto iPhone. Sono preparati test per parser nativi ostili, copertura del report, selezione WebKit reale, MMS e propagazione di `isInspectable`.
+
+In questo ambiente non sono disponibili Xcode/simulatori iOS: XCTest, compilazione e IPA non sono qui rivendicati come eseguiti. Dettagli, matrice delle ipotesi e procedura per il nuovo rapporto sono in `PHPLUS-1.8.1-REPORT.md`.
+
+Le sezioni seguenti conservano la cronologia precedente.
+
 # phplus 1.8 (16) — Navigazione prevedibile e test streaming guidato
 
 La 1.8 parte dal riscontro reale su iOS 27.3: sia Browser phplus sia Browser pulito falliscono sul medesimo video, mentre altri browser sullo stesso iPhone lo riproducono. Non viene introdotta una nuova correzione speculativa al player e lo streaming non è dichiarato risolto. La priorità è acquisire una sequenza osservabile prima di attribuire una causa.

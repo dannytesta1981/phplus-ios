@@ -19,6 +19,9 @@ assert(popup.indexOf('if state.diagnosticScriptsWanted {') < popup.indexOf('conf
 assert(clean.includes('streamingTest.isActive && streamingTest.instrumentationEnabled'));
 assert(clean.includes('StreamingTestView(recorder: state.streamingTest, allowsInstrumentationChoice: true'));
 assert(clean.includes('state.startStreamingTest(useJavaScript: enabled)'));
+const guidedStart=clean.split('func startStreamingTest(useJavaScript: Bool) {')[1].split('func stopStreamingTest()')[0];
+assert(!guidedStart.includes('setWebInspector') && !guidedStart.includes('isInspectable'),'Starting a streaming test must not enable Web Inspector');
+assert(clean.includes('MediaDiagnostics.selectionDetail(from: body)'));
 assert(clean.includes('Button("Portali")'));
 assert(clean.includes('Avvia test streaming'));
 assert(!clean.includes('.customUserAgent'),'Clean Browser must not manipulate UA');

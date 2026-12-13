@@ -59,6 +59,7 @@ import AVFoundation
         XCTAssertEqual(view.configuration.mediaTypesRequiringUserActionForPlayback, defaults.mediaTypesRequiringUserActionForPlayback)
         XCTAssertEqual(view.customUserAgent, WKWebView(frame: .zero, configuration: WKWebViewConfiguration()).customUserAgent)
         XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertFalse(view.isInspectable, "Web Inspector must be off for every new process until explicit consent")
         host.removeFromSuperview()
         for _ in 0..<5 { await Task.yield() }
         XCTAssertFalse(state.mediaSuspended, "An active hierarchy detach must not pause the clean player")
@@ -193,6 +194,35 @@ import AVFoundation
         // Synthetic MP4 and DOM instrumentation only; no real-provider conclusion.
     }
 
+    func testGuidedSourceDiagnosticsObserveRealWebKitSelectionWithoutExportingAddresses() async throws {
+        let (state, window) = try await fixture(path: "/source-diagnostics", authorized: false)
+        defer { state.dispose(); window.isHidden = true }
+        let view = try XCTUnwrap(state.view)
+        state.startStreamingTest(useJavaScript: true)
+        state.setAuthorization(true)
+        try await ready(view, path: "/source-diagnostics")
+        let created = try await view.evaluateJavaScript("""
+        const blob=new Blob(['synthetic'],{type:'video/mp4; codecs="avc1.42E01E, mp4a.40.2"'});
+        window.fixtureObjectURL=URL.createObjectURL(blob); URL.revokeObjectURL(fixtureObjectURL);
+        typeof fixtureObjectURL==='string';
+        """) as? Bool
+        XCTAssertEqual(created, true)
+        try await waitFor {
+            state.streamingTest.report.contains("sorgente=HTTPS") && state.streamingTest.report.contains("sorgente=Blob")
+        }
+        for expected in ["H.264", "AAC", "MP4", "Copertura MIME/codec:"] {
+            XCTAssertTrue(state.streamingTest.report.contains(expected), "Missing \(expected)")
+        }
+        XCTAssertTrue(state.streamingTest.report.contains("MIME/codec dichiarato da un elemento source"))
+        XCTAssertFalse(state.streamingTest.report.contains("RAPPORTO INCOMPLETO"))
+        for privateValue in ["localhost", "https://", "preview.mp4", "avc1.42E01E", "mp4a.40.2"] {
+            XCTAssertFalse(state.streamingTest.report.contains(privateValue))
+        }
+        state.stopStreamingTest()
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        // Real WebKit selection plus a synthetic Blob; no real provider, DRM or stream extraction.
+    }
+
     func testWebKitMultiStepHistoryIframeAndHorizontalSliderRemainUsable() async throws {
         let (state, window) = try await fixture(path: "/navigation-one")
         defer { state.dispose(); window.isHidden = true }
@@ -225,6 +255,39 @@ import AVFoundation
         XCTAssertEqual(result?["autoplay"] as? Bool, true)
         XCTAssertEqual(result?["encrypted"] as? Bool, true)
         // Synthetic DOM gestures plus real WebKit history; no physical edge swipe.
+    }
+
+    func testWebInspectorConsentAppliesToExistingAndFutureViewsWithoutScripts() async throws {
+        WebSessionRegistry.shared.setWebInspector(false)
+        let (state, window) = try await fixture(authorized: false)
+        defer {
+            WebSessionRegistry.shared.setWebInspector(false)
+            state.dispose()
+            window.isHidden = true
+        }
+        let view = try XCTUnwrap(state.view)
+        XCTAssertFalse(view.isInspectable)
+        WebSessionRegistry.shared.setWebInspector(true)
+        XCTAssertTrue(view.isInspectable)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        XCTAssertFalse(state.diagnosticScriptsWanted)
+
+        let (nextState, nextWindow) = try await fixture(authorized: false)
+        defer { nextState.dispose(); nextWindow.isHidden = true }
+        XCTAssertTrue(try XCTUnwrap(nextState.view).isInspectable, "Future clean views inherit current consent")
+
+        let phplus = WebState()
+        defer { phplus.dispose() }
+        _ = phplus.prepareHost(url: URL(string: "https://localhost:8843/dashboard")!)
+        XCTAssertTrue(try XCTUnwrap(phplus.view).isInspectable, "Future phplus views inherit the same consent")
+        XCTAssertTrue(phplus.view?.configuration.userContentController.userScripts.isEmpty == true)
+
+        WebSessionRegistry.shared.setWebInspector(false)
+        XCTAssertFalse(view.isInspectable)
+        XCTAssertFalse(try XCTUnwrap(nextState.view).isInspectable)
+        XCTAssertFalse(try XCTUnwrap(phplus.view).isInspectable)
+        XCTAssertTrue(view.configuration.userContentController.userScripts.isEmpty)
+        // Actual Mac Safari inspection is not available in simulator automation.
     }
 
     func testCapturePermissionUsesWebKitPromptWithoutAutomaticGrant() async throws {

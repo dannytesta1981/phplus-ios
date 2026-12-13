@@ -86,6 +86,9 @@ class Fixture(BaseHTTPRequestHandler):
                 </script>'''
             elif self.path == '/preview':
                 extra='''<video id="preview" muted playsinline loop preload="auto" src="/preview.mp4"></video>'''
+            elif self.path == '/source-diagnostics':
+                extra='''<video id="sourceVideo" muted playsinline preload="auto"><source src="/preview.mp4" type='video/mp4; codecs="avc1.42E01E, mp4a.40.2"'></video>
+                <script>window.siteSupportCheck=document.createElement('video').canPlayType('application/vnd.apple.mpegurl; codecs="avc1.42E01E, mp4a.40.2"')</script>'''
             body=('''<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><p id="fixtureReady">Synthetic phplus test fixture</p>'''+extra+'''<div style="height:5000px">Scroll test</div></body></html>''').encode()
             content='text/html; charset=utf-8'
         self.send_response(200)

@@ -130,6 +130,8 @@ struct Portal: Codable, Identifiable, Equatable, Hashable {
         defaults.set(enabled, forKey: "phplus.browser.clean.enabled")
         setAuthorization(authorized)
     }
+    var webInspectorEnabled: Bool { WebSessionRegistry.shared.webInspectorEnabled }
+    func setWebInspector(_ enabled: Bool) { WebSessionRegistry.shared.setWebInspector(enabled) }
     func setVideoDiagnostics(_ enabled: Bool) {
         videoDiagnosticsEnabled = enabled
         defaults.set(enabled, forKey: WebState.videoDiagnosticsDefaultsKey)
@@ -177,8 +179,10 @@ struct RootView: View {
                     SecuritySettings(
                         videoDiagnosticsEnabled: store.videoDiagnosticsEnabled,
                         cleanBrowserEnabled: store.cleanBrowserEnabled,
+                        webInspectorEnabled: store.webInspectorEnabled,
                         onVideoDiagnosticsChange: { store.setVideoDiagnostics($0) },
-                        onCleanBrowserChange: { store.setCleanBrowser($0) }
+                        onCleanBrowserChange: { store.setCleanBrowser($0) },
+                        onWebInspectorChange: { store.setWebInspector($0) }
                     ).environmentObject(security)
                 }
                 .navigationDestination(item: $selected) { portal in
@@ -228,13 +232,18 @@ struct SecuritySettings: View {
     @Environment(\.dismiss) private var dismiss
     @State private var videoDiagnosticsEnabled: Bool
     @State private var cleanBrowserEnabled: Bool
+    @State private var webInspectorEnabled: Bool
+    @State private var inspectorConsent = false
     private let onVideoDiagnosticsChange: (Bool) -> Void
     private let onCleanBrowserChange: (Bool) -> Void
-    init(videoDiagnosticsEnabled: Bool, cleanBrowserEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void, onCleanBrowserChange: @escaping (Bool) -> Void) {
+    private let onWebInspectorChange: (Bool) -> Void
+    init(videoDiagnosticsEnabled: Bool, cleanBrowserEnabled: Bool, webInspectorEnabled: Bool, onVideoDiagnosticsChange: @escaping (Bool) -> Void, onCleanBrowserChange: @escaping (Bool) -> Void, onWebInspectorChange: @escaping (Bool) -> Void) {
         _videoDiagnosticsEnabled = State(initialValue: videoDiagnosticsEnabled)
         _cleanBrowserEnabled = State(initialValue: cleanBrowserEnabled)
+        _webInspectorEnabled = State(initialValue: webInspectorEnabled)
         self.onVideoDiagnosticsChange = onVideoDiagnosticsChange
         self.onCleanBrowserChange = onCleanBrowserChange
+        self.onWebInspectorChange = onWebInspectorChange
     }
     var body: some View {
         NavigationStack {
@@ -252,13 +261,27 @@ struct SecuritySettings: View {
                 }
                 Section("Diagnostica video") {
                     Toggle("Registra eventi tecnici", isOn: $videoDiagnosticsEnabled)
-                    Text("Disabilitata per impostazione predefinita. Dopo averla attivata, ricarica la pagina del portale e ripeti l’apertura del video. Il rapporto locale contiene eventi player, Promise, fullscreen e interruzioni di phplus, senza URL, cookie o contenuti multimediali.")
+                    Text("Disabilitata per impostazione predefinita. Dopo averla attivata, ricarica la pagina del portale e ripeti l’apertura del video. Il rapporto locale contiene eventi player, Promise, selezione sorgente, supporto MIME/codec, MSE/MMS, EME, HTTP osservabile e interruzioni di phplus, senza URL, cookie, chiavi o contenuti multimediali.")
                         .font(.footnote)
                     if videoDiagnosticsEnabled {
                         Text("Apri il portale → menu ⋯ → Controlla streaming per copiare il rapporto. Disattiva la diagnostica al termine; la registrazione si ferma subito e gli script non verranno inseriti nei prossimi documenti.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
+                Section("Web Inspector") {
+                    Toggle("Consenti ispezione locale", isOn: Binding(get: { webInspectorEnabled }, set: { enabled in
+                        if enabled { inspectorConsent = true }
+                        else { webInspectorEnabled = false; onWebInspectorChange(false) }
+                    }))
+                    Text("Disattivato all’avvio e non salvato tra un avvio e l’altro. Solo dopo conferma consente a Safari su un Mac autorizzato di ispezionare le WKWebView, inclusi contenuti e sessioni visibili. Non installa script, non cambia il player e non invia dati da phplus. Disattivalo al termine.")
+                        .font(.footnote)
+                }
+            }
+            .confirmationDialog("Attivare Web Inspector?", isPresented: $inspectorConsent, titleVisibility: .visible) {
+                Button("Attiva per questo avvio") { webInspectorEnabled = true; onWebInspectorChange(true) }
+                Button("Annulla", role: .cancel) {}
+            } message: {
+                Text("L’ispezione da un Mac autorizzato può mostrare pagine, richieste e dati della sessione. Attivala solo per la diagnosi e disattivala al termine.")
             }
             .onChange(of: videoDiagnosticsEnabled) { _, enabled in onVideoDiagnosticsChange(enabled) }
             .onChange(of: cleanBrowserEnabled) { _, enabled in onCleanBrowserChange(enabled) }
@@ -497,7 +520,7 @@ struct PortalEditor: View {
         events.removeAll(); streamingEvents.removeAll(); lastPlaybackCompatibilityAction = nil
     }
     var streamingReport: String {
-        "phplus 1.8 (16) — rapporto streaming senza indirizzi\n" +
+        "phplus 1.8.1 (17) — rapporto streaming senza indirizzi\n" +
         "iOS " + UIDevice.current.systemVersion + "\n" +
         "Sessione " + (isPrivate ? "temporanea" : "persistente") +
         "; app attiva=\(UIApplication.shared.applicationState == .active); sbloccata=\(authorized); sospesa da app=\(mediaSuspended)\n" +
@@ -829,7 +852,7 @@ struct PortalBrowser: View {
                         Button("Cancella diagnostica") { state.clearDiagnostics() }
                     }
                 }
-                .navigationTitle("Diagnostica video 1.8")
+                .navigationTitle("Diagnostica video 1.8.1")
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Chiudi") { diagnostics = false } } }
             }
         }
@@ -876,6 +899,7 @@ struct BrowserView: UIViewRepresentable {
             webView.translatesAutoresizingMaskIntoConstraints = false
             webView.navigationDelegate = self
             webView.uiDelegate = self
+            WebSessionRegistry.shared.applyWebInspector(to: webView)
             // Only UIKit/SwiftUI portal-pop gestures are disabled by the scope.
             // WebKit keeps its standard edge-history navigation; non-edge horizontal
             // gestures remain available to sliders, galleries and carousels.
@@ -1141,7 +1165,7 @@ struct BrowserView: UIViewRepresentable {
                   let body = message.body as? [String: Any], let code = body["code"] as? String,
                   let detail = MediaDiagnostics.messages[code] else { return }
             let frame = message.frameInfo.isMainFrame ? "principale" : "incorporato"
-            let safeDetail = detail.1 + MediaDiagnostics.snapshotDetail(from: body)
+            let safeDetail = detail.1 + MediaDiagnostics.snapshotDetail(from: body) + MediaDiagnostics.selectionDetail(from: body)
             state.recordStreaming(detail.0, "[\(frame)] " + safeDetail, tag: code)
         }
     }

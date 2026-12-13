@@ -254,6 +254,12 @@ import WebKit
         """, arguments:[:],in:nil,contentWorld:.page) as? [String:Any]
         XCTAssertEqual(baseline?["available"] as? Bool,true,"MMS must be exercised, not silently skipped")
         print("SYNTHETIC MMS baseline: open=\(baseline?["open"] as? Bool ?? false), element remote disabled=\(baseline?["remoteDisabled"] as? Bool ?? false)")
+        for _ in 0..<100 {
+            if state.streamingReport.contains("oggetto ManagedMediaSource") { break }
+            try await Task.sleep(nanoseconds:50_000_000)
+        }
+        XCTAssertTrue(state.streamingReport.contains("oggetto ManagedMediaSource"), "The opt-in source diagnostic must classify the real MMS attachment")
+        XCTAssertFalse(state.streamingReport.contains("blob:"))
         await state.enableLocalVideoCompatibility()
         let opened = try await view.callAsyncJavaScript("""
         // Simulates the site's next explicit retry, not an automatic app reload.
@@ -313,11 +319,21 @@ import WebKit
         XCTAssertTrue(recorder.report.contains("RAPPORTO INCOMPLETO"))
         recorder.record("STREAMING", "Evento sintetico", tag: "playbackPlaying")
         recorder.record("STREAMING", "Avanzamento sintetico", tag: "playbackTimeProgress")
+        recorder.record("SORGENTE", "Sorgente sintetica", tag: "sourceSelected")
+        recorder.record("FORMATO / CODEC", "Supporto sintetico", tag: "formatCapability")
+        recorder.record("MSE / MMS", "Sorgente sintetica", tag: "sourceObjectCreated")
+        recorder.record("DRM / EME", "Richiesta sintetica", tag: "emeAccessRequested")
+        recorder.record("HTTP RISORSA", "Risposta sintetica", tag: "httpResourceObserved")
         for _ in 0..<600 { recorder.record("WEBKIT", "Evento sintetico di rotazione") }
         recorder.stop()
         XCTAssertEqual(recorder.events.count, 500)
         XCTAssertTrue(recorder.report.contains("eventi player: 2"))
         XCTAssertTrue(recorder.report.contains("osservato in almeno un evento timeupdate"))
+        XCTAssertTrue(recorder.report.contains("Copertura sorgente: 1 osservazioni"))
+        XCTAssertTrue(recorder.report.contains("Copertura MIME/codec: 1 controlli"))
+        XCTAssertTrue(recorder.report.contains("Copertura MediaSource/ManagedMediaSource: 1 eventi"))
+        XCTAssertTrue(recorder.report.contains("Copertura EME/DRM: 1 operazioni"))
+        XCTAssertTrue(recorder.report.contains("Copertura HTTP risorse: 1 risposte"))
         XCTAssertFalse(recorder.report.contains("RAPPORTO INCOMPLETO"))
     }
 
@@ -554,6 +570,41 @@ import WebKit
         XCTAssertTrue(state.streamingEvents.isEmpty)
         // The current document keeps inert observers until reload; native drops
         // their messages immediately and future documents receive no script.
+    }
+
+    func testSelectionSchemaExportsOnlyBoundedEnumsAndFixedLabels() {
+        let detail = MediaDiagnostics.selectionDetail(from: [
+            "type": ["api": 1, "container": 1, "video": 3, "audio": 1, "result": 3,
+                     "raw": "https://PRIVATE.invalid/?token=SECRET"],
+            "source": ["scheme": 4, "container": 2, "url": "blob:https://PRIVATE.invalid/SECRET"],
+            "eme": ["system": 1, "error": 1, "persistent": 2, "keys": 0,
+                    "keySystem": "com.apple.fps.PRIVATE"],
+            "http": ["class": 4, "initiator": 1, "container": 2, "at": 125,
+                     "name": "https://PRIVATE.invalid/SECRET"]
+        ])
+        for expected in ["MP4", "H.264+HEVC", "AAC", "probably", "sorgente=blob", "HLS", "FairPlay", "NotSupportedError", "HTTP=403", "navigazione+125ms"] {
+            XCTAssertTrue(detail.contains(expected), "Missing fixed category \(expected)")
+        }
+        for secret in ["PRIVATE", "SECRET", "https://", "com.apple.fps", "url", "keySystem"] {
+            XCTAssertFalse(detail.contains(secret))
+        }
+        let invalid = MediaDiagnostics.selectionDetail(from: [
+            "type": ["api": NSNumber(value: true), "container": 99, "video": -1, "audio": 256, "result": 4,
+                     "raw": "PRIVATE"],
+            "source": ["scheme": 0, "container": 8],
+            "eme": ["system": 9, "error": 99, "persistent": true, "keys": 3],
+            "http": ["class": 0, "initiator": 7, "container": 9, "at": Double.infinity]
+        ])
+        XCTAssertEqual(invalid, "")
+    }
+
+    func testEmptyGuidedCoverageIsExplicitlyUnobservable() {
+        let recorder = StreamingTestRecorder(browser: .phplus)
+        recorder.start(instrumentation: true)
+        for expected in ["Copertura sorgente: Non osservabile", "Copertura MIME/codec: Non osservabile", "Copertura MediaSource/ManagedMediaSource: Non osservabile", "Copertura EME/DRM: Non osservabile", "Copertura HTTP risorse: Non osservabile"] {
+            XCTAssertTrue(recorder.report.contains(expected))
+        }
+        recorder.stop()
     }
 
 }

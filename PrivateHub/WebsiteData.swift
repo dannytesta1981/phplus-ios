@@ -5,8 +5,21 @@ import WebKit
     static let shared = WebSessionRegistry()
     private let sessions = NSHashTable<WebState>.weakObjects()
     private let cleanSessions = NSHashTable<CleanBrowserState>.weakObjects()
+    private(set) var webInspectorEnabled = false
     func register(_ state: WebState) { sessions.add(state) }
     func register(_ state: CleanBrowserState) { cleanSessions.add(state) }
+    func setWebInspector(_ enabled: Bool) {
+        webInspectorEnabled = enabled
+        for state in sessions.allObjects {
+            state.retainedCoordinator?.windows.forEach { WebInspectorPolicy.apply(to: $0, enabled: enabled) }
+        }
+        for state in cleanSessions.allObjects {
+            state.retainedCoordinator?.windows.forEach { WebInspectorPolicy.apply(to: $0, enabled: enabled) }
+        }
+    }
+    func applyWebInspector(to webView: WKWebView) {
+        WebInspectorPolicy.apply(to: webView, enabled: webInspectorEnabled)
+    }
     func prepareRemoval(resetPages: Bool) {
         for state in sessions.allObjects where state.websiteDataStore.isPersistent {
             if resetPages { state.resetForDataRemoval() }

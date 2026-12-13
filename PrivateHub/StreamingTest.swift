@@ -25,6 +25,11 @@ struct StreamingTestEvent {
     private(set) var playerEventCount = 0
     private var nativeCommandCount = 0
     private var timeProgressObserved = false
+    private(set) var sourceEventCount = 0
+    private(set) var formatEventCount = 0
+    private(set) var mediaSourceEventCount = 0
+    private(set) var emeEventCount = 0
+    private(set) var httpEventCount = 0
 
     init(browser: StreamingBrowserMode) { self.browser = browser }
 
@@ -34,13 +39,18 @@ struct StreamingTestEvent {
         playerEventCount = 0
         nativeCommandCount = 0
         timeProgressObserved = false
+        sourceEventCount = 0
+        formatEventCount = 0
+        mediaSourceEventCount = 0
+        emeEventCount = 0
+        httpEventCount = 0
         startedAt = ProcessInfo.processInfo.systemUptime
         instrumentationEnabled = instrumentation
         hasStarted = true
         isActive = true
         record("SESSIONE", "Registrazione avviata. Riprodurre ora il video e attendere il blocco; non attivare altri esperimenti durante la prova")
         record("COPERTURA", instrumentation
-            ? "Osservazione JavaScript esplicitamente attiva: eventi media e Promise osservabili soltanto nei frame raggiunti dallo script"
+            ? "Osservazione JavaScript esplicitamente attiva: eventi media, Promise e API sorgente/supporto/EME sono osservabili soltanto nei frame raggiunti; i wrapper preservano i risultati originali ma richiedono confronto con il percorso senza script"
             : "Osservazione JavaScript disattivata: eventi DOM, Promise e stati del player Non osservabili; restano gli eventi nativi")
     }
 
@@ -52,6 +62,13 @@ struct StreamingTestEvent {
         if tag?.hasPrefix("playback") == true { playerEventCount += 1 }
         if category == "APP MEDIA" { nativeCommandCount += 1 }
         if tag == "playbackTimeProgress" { timeProgressObserved = true }
+        if let tag {
+            if ["sourceSelected", "sourceMediaStream", "sourceEmpty"].contains(tag) { sourceEventCount += 1 }
+            if ["formatSiteCheck", "formatCapability", "sourceDeclaredType"].contains(tag) { formatEventCount += 1 }
+            if ["sourceObjectCreated", "mseSourceOpen", "mseSourceClosed", "mseSourceEnded", "sourceBufferAdded", "sourceBufferRejected"].contains(tag) { mediaSourceEventCount += 1 }
+            if tag.hasPrefix("eme"), !["emeApiAbsent"].contains(tag) { emeEventCount += 1 }
+            if tag == "httpResourceObserved" { httpEventCount += 1 }
+        }
         if events.count > 500 { events.removeFirst(events.count - 500) }
     }
 
@@ -63,12 +80,17 @@ struct StreamingTestEvent {
 
     var report: String {
         var lines = [
-            "phplus 1.8 (16) — test streaming senza indirizzi",
+            "phplus 1.8.1 (17) — test streaming senza indirizzi",
             "Modalità: " + browser.rawValue,
             "Stato registrazione: " + (isActive ? "ATTIVA" : (hasStarted ? "terminata" : "non avviata")),
             "Osservazione JavaScript/player: " + (instrumentationEnabled ? "attivata esplicitamente per questa sessione" : "disattivata"),
             "Eventi cronologici acquisiti: \(totalEventCount); ultimi eventi conservati: \(events.count); eventi player: \(playerEventCount); comandi/interruzioni native: \(nativeCommandCount)",
             "Avanzamento currentTime: " + (timeProgressObserved ? "osservato in almeno un evento timeupdate" : "Non osservabile: nessun evento timeupdate acquisito"),
+            "Copertura sorgente: " + (sourceEventCount > 0 ? "\(sourceEventCount) osservazioni; schema e formato solo per classi" : "Non osservabile in questa sessione"),
+            "Copertura MIME/codec: " + (formatEventCount > 0 ? "\(formatEventCount) controlli o dichiarazioni classificati" : "Non osservabile in questa sessione"),
+            "Copertura MediaSource/ManagedMediaSource: " + (mediaSourceEventCount > 0 ? "\(mediaSourceEventCount) eventi osservati" : "Non osservabile: assenza di eventi, API assente o percorso non raggiunto"),
+            "Copertura EME/DRM: " + (emeEventCount > 0 ? "\(emeEventCount) operazioni osservate; nessun dato o licenza acquisito" : "Non osservabile: nessuna operazione acquisita, API assente o frame non raggiunto"),
+            "Copertura HTTP risorse: " + (httpEventCount > 0 ? "\(httpEventCount) risposte classificate; Content-Type e rete nativa restano Non osservabili" : "Non osservabile: responseStatus/risorse non disponibili o nessuna risposta acquisita"),
             "Nessun URL, origine, cookie, credenziale, token, contenuto video, sorgente o chiave DRM viene esportato.",
             "I dati assenti non vengono dedotti. Un iframe o un contesto non raggiunto dallo script resta Non osservabile."
         ]
@@ -136,10 +158,10 @@ struct StreamingTestView: View {
                     Section("Osservazione player") {
                         if allowsInstrumentationChoice {
                             Toggle("Attiva temporaneamente diagnostica JavaScript", isOn: $useInstrumentation)
-                            Text("Disattivata: il Browser pulito resta senza script e gli eventi del player sono Non osservabili. Attivata: osserva temporaneamente eventi media, stati e Promise play(); non avvia, mette in pausa o ricarica il video. Al termine gli script futuri vengono rimossi; ricarica per eliminare anche gli osservatori dal documento corrente.")
+                            Text("Disattivata: il Browser pulito resta senza script e gli eventi del player sono Non osservabili. Attivata: osserva temporaneamente eventi media, Promise, selezione sorgente, supporto MIME/codec, MSE/MMS, EME e HTTP disponibile. Alcune API vengono avvolte conservando receiver, argomenti e risultati; non vengono avviati, messi in pausa o ricaricati video. Al termine gli script futuri vengono rimossi; ricarica per eliminare anche gli osservatori dal documento corrente.")
                                 .font(.footnote)
                         } else {
-                            Text("Per distinguere Promise, eventi player e comandi nativi, il test del Browser phplus attiva temporaneamente la diagnostica JavaScript. Gli esperimenti MMS e User-Agent non vengono modificati.")
+                            Text("Per distinguere Promise, eventi player, sorgente, formati, MSE/MMS, EME, HTTP e comandi nativi, il test del Browser phplus attiva temporaneamente la diagnostica JavaScript. Le API osservate conservano i risultati originali; gli esperimenti MMS e User-Agent non vengono modificati.")
                                 .font(.footnote)
                         }
                         Button("Avvia test streaming") {

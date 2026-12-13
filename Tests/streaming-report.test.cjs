@@ -5,7 +5,7 @@ const gestures=fs.readFileSync('PrivateHub/BrowserNavigationGestures.swift','utf
 const app=fs.readFileSync('PrivateHub/PrivateHubApp.swift','utf8');
 const clean=fs.readFileSync('PrivateHub/CleanBrowser.swift','utf8');
 
-assert(report.includes('phplus 1.8 (16)'));
+assert(report.includes('phplus 1.8.1 (17)'));
 assert(report.includes('case phplus = "Browser phplus"'));
 assert(report.includes('case clean = "Browser pulito"'));
 assert(report.includes('guard isActive else { return }'));
@@ -14,6 +14,11 @@ assert(report.includes('if events.count > 500'));
 assert(report.includes('Esito: RAPPORTO INCOMPLETO. Nessun evento player acquisito'));
 assert(report.includes('Non osservabile per scelta dell’utente'));
 assert(report.includes('Avanzamento currentTime:'));
+assert(report.includes('Copertura sorgente:'));
+assert(report.includes('Copertura MIME/codec:'));
+assert(report.includes('Copertura MediaSource/ManagedMediaSource:'));
+assert(report.includes('Copertura EME/DRM:'));
+assert(report.includes('Copertura HTTP risorse:'));
 assert(report.includes('CRONOLOGIA'));
 assert(report.includes('struct StreamingTextDocument: FileDocument'));
 assert(report.includes('[.plainText]'));
@@ -27,6 +32,8 @@ for(const source of [app,clean]) {
   assert(source.includes('Avvia test streaming'));
   assert(source.includes('Button("Portali")'));
   assert(source.includes('MediaDiagnostics.snapshotDetail(from: body)'));
+  assert(source.includes('MediaDiagnostics.selectionDetail(from: body)'));
+  assert(source.includes('WebSessionRegistry.shared.applyWebInspector(to:'));
 }
 assert(gestures.includes('navigationController.interactiveContentPopGestureRecognizer'));
 assert(gestures.includes('navigationController.interactivePopGestureRecognizer'));

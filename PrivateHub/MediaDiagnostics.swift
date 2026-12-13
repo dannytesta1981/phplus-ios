@@ -4,6 +4,14 @@ import WebKit
 
 // Public WebKit playback setting, applied before creating root and popup views.
 // This grants no camera consent, DRM entitlement, codec or server authorization.
+@MainActor enum WebInspectorPolicy {
+    // Session-scoped consent lives in WebSessionRegistry and defaults to false.
+    // This public WebKit switch does not alter page content or grant permissions.
+    static func apply(to webView: WKWebView, enabled: Bool) {
+        webView.isInspectable = enabled
+    }
+}
+
 enum MediaPlaybackCompatibility {
     static func apply(to configuration: WKWebViewConfiguration) {
         configuration.allowsInlineMediaPlayback = true
@@ -170,7 +178,42 @@ enum MediaDiagnostics {
         "otherMediaError": ("ACQUISIZIONE", "Errore multimediale non classificato"),
         "jsError": ("ERRORE JAVASCRIPT", "Errore runtime del sito (messaggio e contenuto omessi)"),
         "promiseError": ("ERRORE JAVASCRIPT", "Promise non gestita nel sito (contenuto omesso)"),
-        "instrumentationUnavailable": ("DIAGNOSTICA", "Impossibile osservare getUserMedia; funzionalità originale conservata")
+        "instrumentationUnavailable": ("DIAGNOSTICA", "Impossibile osservare getUserMedia; funzionalità originale conservata"),
+        "formatSiteCheck": ("FORMATO / CODEC", "Il sito ha verificato il supporto di un tipo multimediale"),
+        "formatCapability": ("FORMATO / CODEC", "Controllo locale con tipo campione fisso; non seleziona né richiede uno stream"),
+        "formatCheckUnavailable": ("FORMATO / CODEC", "Risultato del controllo Non osservabile"),
+        "sourceDeclaredType": ("SORGENTE", "MIME/codec dichiarato da un elemento source; non è il Content-Type della risposta"),
+        "sourceSelected": ("SORGENTE", "Schema e formato dedotto dal solo suffisso della sorgente; indirizzo omesso"),
+        "sourceMediaStream": ("SORGENTE", "Il player usa un MediaStream; nessuna pista o contenuto acquisito"),
+        "sourceEmpty": ("SORGENTE", "Nessuna sorgente corrente osservabile nell'elemento"),
+        "sourceUnobservable": ("SORGENTE", "Sorgente Non osservabile in questo contesto"),
+        "sourceObjectCreated": ("MSE / MMS", "URL di oggetto MediaSource/ManagedMediaSource creato localmente; valore e indirizzo omessi"),
+        "sourceBlobCreated": ("SORGENTE", "URL di oggetto Blob creato localmente; valore e indirizzo omessi"),
+        "mseSourceOpen": ("MSE / MMS", "Evento sourceopen: il media ha aperto l'oggetto sorgente"),
+        "mseSourceClosed": ("MSE / MMS", "Evento sourceclose dell'oggetto sorgente"),
+        "mseSourceEnded": ("MSE / MMS", "Evento sourceended dell'oggetto sorgente"),
+        "sourceBufferAdded": ("MSE / MMS", "addSourceBuffer completato; nessun dato multimediale letto"),
+        "sourceBufferRejected": ("MSE / MMS", "addSourceBuffer ha sollevato un errore; testo omesso"),
+        "mseApiAbsent": ("MSE / MMS", "MediaSource assente in questo frame"),
+        "mmsApiAbsent": ("MSE / MMS", "ManagedMediaSource assente in questo frame"),
+        "emeApiAbsent": ("DRM / EME", "requestMediaKeySystemAccess assente; richieste e licenze Non osservabili"),
+        "emeAccessRequested": ("DRM / EME", "Il sito ha richiesto accesso a un key system; configurazione ridotta a enum"),
+        "emeAccessResolved": ("DRM / EME", "Richiesta di accesso al key system risolta; non prova disponibilità di una licenza"),
+        "emeAccessRejected": ("DRM / EME", "Richiesta di accesso al key system rifiutata"),
+        "emeSetKeysRequested": ("DRM / EME", "Il sito ha invocato setMediaKeys; nessun oggetto chiave letto"),
+        "emeSetKeysResolved": ("DRM / EME", "setMediaKeys completato; non prova la validità della licenza"),
+        "emeSetKeysRejected": ("DRM / EME", "setMediaKeys rifiutato"),
+        "emeGenerateRequested": ("DRM / EME", "generateRequest invocato; initData e contenuto non letti"),
+        "emeGenerateResolved": ("DRM / EME", "generateRequest completato"),
+        "emeGenerateRejected": ("DRM / EME", "generateRequest rifiutato; nessun dato DRM esportato"),
+        "emeUpdateRequested": ("DRM / EME", "Aggiornamento sessione EME invocato; licenza o chiavi non lette"),
+        "emeUpdateResolved": ("DRM / EME", "Aggiornamento sessione EME completato"),
+        "emeUpdateRejected": ("DRM / EME", "Aggiornamento sessione EME rifiutato"),
+        "httpResourceObserved": ("HTTP RISORSA", "PerformanceResourceTiming espone una classe HTTP; non necessariamente la risposta media"),
+        "httpStatusUnobservable": ("HTTP RISORSA", "responseStatus assente o non valido: stato HTTP Non osservabile"),
+        "httpTimingUnobservable": ("HTTP RISORSA", "Performance Observer per le risorse non disponibile"),
+        "sourceInstrumentationPartial": ("DIAGNOSTICA", "Almeno una API non è strumentabile; il suo comportamento originale resta invariato"),
+        "sourceDiagnosticLimit": ("DIAGNOSTICA", "Limite eventi per una categoria raggiunto; eventi successivi Non osservabili")
     ]
 
     // Accept only a fixed numeric/boolean schema from JavaScript. Site-provided
@@ -197,5 +240,61 @@ enum MediaDiagnostics {
             if let value = boolean(key) { parts.append(label + "=" + (value ? "sì" : "no")) }
         }
         return parts.isEmpty ? "" : "; stato " + parts.joined(separator: ", ")
+    }
+
+    private static func integer(_ dictionary: [String: Any], _ key: String, _ range: ClosedRange<Int>) -> Int? {
+        guard let raw = dictionary[key], CFGetTypeID(raw as CFTypeRef) != CFBooleanGetTypeID(),
+              let number = raw as? NSNumber else { return nil }
+        let value = number.intValue
+        guard number.doubleValue == Double(value), range.contains(value) else { return nil }
+        return value
+    }
+
+    private static func containerLabel(_ value: Int) -> String {
+        ["non dichiarato", "MP4", "HLS", "DASH", "WebM", "MPEG-TS", "Ogg", "altro"][value]
+    }
+
+    private static func codecLabels(_ mask: Int, video: Bool) -> String {
+        let labels = video
+            ? [(1, "H.264"), (2, "HEVC"), (4, "VP8"), (8, "VP9"), (16, "AV1"), (32, "altro video")]
+            : [(1, "AAC"), (2, "MP3"), (4, "Opus"), (8, "Vorbis"), (16, "AC-3"), (32, "E-AC-3"), (64, "FLAC"), (128, "altro audio")]
+        let selected = labels.filter { mask & $0.0 != 0 }.map { $0.1 }
+        return selected.isEmpty ? "nessun codec \(video ? "video" : "audio") riconosciuto" : selected.joined(separator: "+")
+    }
+
+    // A compromised page can forge dictionaries, but only fixed numeric enums
+    // survive here. Raw MIME, addresses, key-system names and errors are ignored.
+    static func selectionDetail(from body: [String: Any]) -> String {
+        var parts: [String] = []
+        if let type = body["type"] as? [String: Any],
+           let api = integer(type, "api", 0...5), let container = integer(type, "container", 0...7),
+           let video = integer(type, "video", 0...63), let audio = integer(type, "audio", 0...255),
+           let result = integer(type, "result", 0...3) {
+            let apiLabel = ["dichiarazione", "canPlayType", "MediaSource.isTypeSupported", "ManagedMediaSource.isTypeSupported", "MediaSource.addSourceBuffer", "ManagedMediaSource.addSourceBuffer"][api]
+            let resultLabel: String
+            if api == 1 { resultLabel = ["non applicabile", "nessun supporto", "maybe", "probably"][result] }
+            else { resultLabel = ["non applicabile", "falso/errore", "vero/successo", "non usato"][result] }
+            parts.append("formato \(containerLabel(container)); \(codecLabels(video, video: true)); \(codecLabels(audio, video: false)); API=\(apiLabel); risultato=\(resultLabel)")
+        }
+        if let source = body["source"] as? [String: Any],
+           let scheme = integer(source, "scheme", 1...11), let container = integer(source, "container", 0...7) {
+            let labels = ["", "vuota", "HTTPS", "HTTP", "blob", "data", "MediaStream", "filesystem", "altro schema", "oggetto MediaSource", "oggetto ManagedMediaSource", "Blob"]
+            parts.append("sorgente=\(labels[scheme]); contenitore=\(containerLabel(container))")
+        }
+        if let eme = body["eme"] as? [String: Any],
+           let system = integer(eme, "system", 0...4), let error = integer(eme, "error", 0...7),
+           let persistent = integer(eme, "persistent", 0...2), let keys = integer(eme, "keys", 0...2) {
+            let systems = ["non specificato", "FairPlay", "Widevine", "ClearKey", "altro"]
+            let errors = ["nessuno", "NotSupportedError", "NotAllowedError", "AbortError", "TypeError", "InvalidStateError", "QuotaExceededError", "altro errore"]
+            parts.append("key system=\(systems[system]); errore=\(errors[error]); sessione persistente=\(["non osservabile", "no", "richiesta"][persistent]); chiavi=\(["non applicabile", "rimozione", "oggetto presente"][keys])")
+        }
+        if let http = body["http"] as? [String: Any],
+           let status = integer(http, "class", 1...8), let initiator = integer(http, "initiator", 1...6),
+           let container = integer(http, "container", 0...7), let at = integer(http, "at", 0...86_400_000) {
+            let statuses = ["", "2xx", "3xx", "401", "403", "404", "altro 4xx", "5xx", "altra classe"]
+            let initiators = ["", "video", "audio", "fetch", "XMLHttpRequest", "script", "altro"]
+            parts.append("HTTP=\(statuses[status]); iniziatore=\(initiators[initiator]); formato da suffisso=\(containerLabel(container)); navigazione+\(at)ms. Header Content-Type e rete nativa Non osservabili")
+        }
+        return parts.isEmpty ? "" : "; " + parts.joined(separator: "; ")
     }
 }

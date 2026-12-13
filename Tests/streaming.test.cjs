@@ -31,7 +31,7 @@ assert.deepEqual(calls.slice(-2),['playbackWebkitFullscreenEnter','playbackWebki
 assert(!calls.some(x=>x.includes('http') || x.includes('PRIVATE')));
 console.log('Additional passive media events, state transitions and throttled timeupdate: no source/initData/key/content access: PASS');
 
-const detailSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Fixed allowlist classification only.')[1].split('\n').slice(2).join('\n');
+const detailSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Fixed allowlist classification only.')[1].split('// Opt-in play Promise diagnostics only:')[0].split('\n').slice(2).join('\n');
 const detailed=[], handlers={},docHandlers={};
 const observed={error:null,querySelectorAll:()=>[],matches:()=>true,addEventListener:(n,f)=>handlers[n]=f};
 for(const name of ['src','currentSrc','srcObject','textContent'])Object.defineProperty(observed,name,{get(){throw Error('must not inspect '+name)}});
@@ -54,7 +54,7 @@ console.log('Detailed player categories: bounded allowlist, opaque fallback, mal
 
 // play() instrumentation is opt-in in the native configuration. It must expose
 // handled rejections without replacing the site's Promise or starting playback.
-const playSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Opt-in play Promise diagnostics only:')[1].split('\n').slice(2).join('\n');
+const playSource=fs.readFileSync('PrivateHub/media-diagnostics.js','utf8').split('// Opt-in play Promise diagnostics only:')[1].split('// Opt-in source selection diagnostics.')[0].split('\n').slice(2).join('\n');
 (async()=>{
   const playCalls=[],playListeners={};
   let originalPromise,receiver,args,hit;
