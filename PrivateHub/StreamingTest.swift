@@ -82,7 +82,7 @@ struct StreamingTestEvent {
         if !instrumentationEnabled {
             lines.append("Copertura JavaScript: Non osservabile per scelta dell’utente. Il Browser pulito non è stato modificato con script.")
         }
-        lines.append("", "CRONOLOGIA")
+        lines.append(contentsOf: ["", "CRONOLOGIA"])
         if events.isEmpty {
             lines.append("Non osservabile: nessun evento registrato.")
         } else {
